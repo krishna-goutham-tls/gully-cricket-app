@@ -454,6 +454,13 @@ function AdminGroups() {
           onChange={(on) => flip("impactPlayers", on)}
         />
         <SwitchRow
+          label="Compare players"
+          line="A VS button on every profile"
+          checked={features.compare}
+          disabled={busy !== null}
+          onChange={(on) => flip("compare", on)}
+        />
+        <SwitchRow
           label="The Roast"
           line="Joke awards for ducks, drops and Nemesis"
           checked={features.roast}

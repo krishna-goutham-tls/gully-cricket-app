@@ -29,8 +29,8 @@ Any active org member can create matches, score, and use Practice mode
 (Profile → Settings). An **admin** also approves PIN resets, sends the invite
 link, removes members, and runs the Community and Extra features groups in
 Settings: the name, admins, invite link, Visitors (show visitors on Leaders),
-seasons, grounds, and the Series, Test matches, Impact players, The Roast and junior board
-switches. The platform owner (`users.isPlatformAdmin`) also sees All
+seasons, grounds, and the Series, Test matches, Impact players, Compare players, The Roast
+and junior board switches. The platform owner (`users.isPlatformAdmin`) also sees All
 communities on `/admin`, where a community can be closed or opened again.
 
 **Stack:** Next.js 14 (App Router) · TypeScript · Tailwind · Convex · Netlify
