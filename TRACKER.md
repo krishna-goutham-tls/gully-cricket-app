@@ -19,6 +19,7 @@ Status checked against the code on 2026-10-11 only where it says "checked". The 
 - [ ] Remove the `stats.mvp` alias after the Impact release has been live a few days
 
 ## Next
+- [ ] Batter change, format picker and Compare players: built on local `dev` and Convex dev only (2026-12-28, `ce9f1f1`..`865ac7c`). Not pushed. To ship: push dev → staging → main, Convex prod deploy (no schema change, no backfill), `appVersion:set`. Eyeball on prod: the bottom-anchored picker, the On strike box on all three header colours, a real Compare pair. Known gap: Test→ODI refuses when an out opener faced over 20 overs (`minOversPerPlayerFor` counts out batters); the phone's minutes floor uses the phone's clock
 - [ ] UX, community and sign-up build. Phase 1, 1b and 2 live (2026-10-31). Phase 3 live (2026-11-02, PR #40). Phase 4 (Visitors and juniors) and the screen sweep live (2026-11-02, PR #41). Batch 3: series squads, Records, copy live (2026-11-03, PR #42). Phase 6 reworked as open sign-up, Community tab and live counter, live (2026-11-03, PR #44). Update bar (PR #45) and All communities (PR #46) live 2026-11-03. Phase 7 cleanup (polls, `pendingCount`, `requestJoin`, `submitRequest`) from 2026-11-10. Phases and results: `../implementation/ux-community-signup-2026-10-31.md`
 - [ ] B7: Orange and Purple Caps on raw most runs and wickets. Named as next in the LOG on 2026-09-19
 - [ ] B8: one tie-break for Player of the Season on Leaders, the end stamp and the wrap
