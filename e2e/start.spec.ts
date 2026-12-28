@@ -15,6 +15,15 @@ async function noSidewaysScroll(page: Page) {
   expect(over).toBeLessThanOrEqual(1);
 }
 
+/** The first screen asks the format; ORG_A has Individuals on. */
+async function pickOdi(page: Page) {
+  await expect(page.getByRole("heading", { name: "What are we playing?" })).toBeVisible();
+  await page.getByRole("button", { name: /^ODI/ }).click();
+  await expect(page.getByRole("heading", { name: "Who’s here?" })).toBeVisible();
+  // A step ignores taps in its first 400 ms (no double tap falls through).
+  await page.waitForTimeout(450);
+}
+
 async function pickHere(page: Page, names: string[]) {
   for (const n of names) {
     await page.getByRole("button", { name: new RegExp(`^${n}`) }).first().click();
@@ -30,7 +39,7 @@ test("a new match with an odd count: teams open split, one player on Both", asyn
   const { token } = await loginAs(page, "organiser", ORG_A);
   await open(page, "/matches/new");
   const shots = `e2e/out/shots/${info.project.name}`;
-  await expect(page.getByRole("heading", { name: "Who’s here?" })).toBeVisible();
+  await pickOdi(page);
   await pickHere(page, [NAMES.organiser, NAMES.admin2, NAMES.player, NAMES.junior, NAMES.visitor]);
   await page.screenshot({ path: `${shots}-start-1-who.png`, fullPage: true });
   await page.getByRole("button", { name: /^Next · 5 playing/ }).click();
@@ -88,6 +97,7 @@ test("a repeat match takes 3 taps from this screen, on settings from the last ma
     sideBPlayerIds: [id(NAMES.player), id(NAMES.junior)],
   });
   await open(page, "/matches/new");
+  await pickOdi(page);
   await page.getByRole("button", { name: /Reuse last teams/ }).click();
   await expect(page.getByRole("heading", { name: "Start" })).toBeVisible();
   await expect(page.getByText(/7 overs · 4 overs each/)).toBeVisible();
@@ -108,6 +118,7 @@ test("moving an opener to the other team and going back keeps a valid start", as
   });
   const { token } = await loginAs(page, "organiser", ORG_A);
   await open(page, "/matches/new");
+  await pickOdi(page);
   await pickHere(page, [NAMES.organiser, NAMES.admin2, NAMES.player, NAMES.junior, NAMES.visitor]);
   await page.getByRole("button", { name: /^Next · 5 playing/ }).click();
   await expect(page.getByRole("heading", { name: "Teams" })).toBeVisible();
@@ -141,6 +152,7 @@ test("moving an opener to the other team and going back keeps a valid start", as
 test("one batter at a time starts with no non-striker", async ({ page }) => {
   const { token } = await loginAs(page, "organiser", ORG_A);
   await open(page, "/matches/new");
+  await pickOdi(page);
   await pickHere(page, [NAMES.organiser, NAMES.admin2, NAMES.player, NAMES.junior]);
   await page.getByRole("button", { name: /^Next · 4 playing/ }).click();
   await expect(page.getByRole("heading", { name: "Teams" })).toBeVisible();

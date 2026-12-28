@@ -132,11 +132,15 @@ test("Leaders has a Records link, and no format filter with Test matches off", a
   await expect(page).toHaveURL(/\/records$/);
 });
 
-test("match setup has no format choice with Test matches off; on brings it back", async ({ page }, info) => {
+test("the format picker offers Test only with Test matches on; settings never pick a format", async ({ page }, info) => {
   const { token, orgId } = await loginAs(page, "organiser", ORG_A);
   try {
     await setFeature(token, orgId, "testMatches", false);
     await open(page, "/matches/new");
+    await expect(page.getByRole("heading", { name: "What are we playing?" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^TEST/ })).toHaveCount(0);
+    await page.getByRole("button", { name: /^ODI/ }).click();
+    await page.waitForTimeout(450);
     for (const n of [NAMES.organiser, NAMES.admin2, NAMES.player, NAMES.junior]) {
       await page.getByRole("button", { name: new RegExp(`^${n}`) }).first().click();
     }
@@ -155,8 +159,16 @@ test("match setup has no format choice with Test matches off; on brings it back"
     await page.screenshot({ path: `e2e/out/shots/${info.project.name}/match-setup.png`, fullPage: true });
 
     await setFeature(token, orgId, "testMatches", true);
-    await expect(page.getByText("Format", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Test", exact: true })).toBeVisible();
+    await expect(page.getByText("Format", { exact: true })).toHaveCount(0);
+    // Back through the flow to the picker: Test is on offer now.
+    for (const step of ["Teams", "Who’s here?"]) {
+      await page.waitForTimeout(450);
+      await page.getByRole("button", { name: "Back" }).click();
+      await expect(page.getByRole("heading", { name: step })).toBeVisible();
+    }
+    await page.waitForTimeout(450);
+    await page.getByRole("button", { name: "Back" }).click();
+    await expect(page.getByRole("button", { name: /^TEST/ })).toBeVisible();
   } finally {
     await setFeature(token, orgId, "testMatches", false);
   }
