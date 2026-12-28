@@ -67,14 +67,20 @@ function Verdict({ data }: { data: Compare }) {
   const v = data.verdict;
   const [nameA, nameB] = shortNames(data.a, data.b);
   const share = Math.min(1 - TUG_MIN_SHARE, Math.max(TUG_MIN_SHARE, v.shareA));
+  const neverMet = data.aBats.balls === 0 && data.bBats.balls === 0;
+  // Each name moves to a new line whole; it only breaks inside if it cannot
+  // fit a line on its own.
+  const name = "inline-block max-w-full [overflow-wrap:anywhere]";
+  const end = "w-8 shrink-0 text-[11px] font-semibold text-bg/70";
   return (
     <div className="mt-5">
       {v.kind === "owns" ? (
-        <p className="text-center text-2xl font-semibold uppercase tracking-tight text-bg [overflow-wrap:anywhere]">
-          <span className="text-accent">
+        <p className="text-center text-2xl font-semibold uppercase tracking-tight text-bg">
+          <span className={cn(name, "text-accent")}>
             {v.winner === "a" ? nameA : nameB}
           </span>{" "}
-          owns {v.winner === "a" ? nameB : nameA}
+          owns{" "}
+          <span className={name}>{v.winner === "a" ? nameB : nameA}</span>
         </p>
       ) : v.kind === "level" ? (
         <p className="text-center text-2xl font-semibold uppercase tracking-tight text-bg">
@@ -82,36 +88,43 @@ function Verdict({ data }: { data: Compare }) {
         </p>
       ) : (
         <p className="text-center text-[13px] font-semibold text-bg/70">
-          Not enough balls yet
+          {neverMet ? "Never faced each other" : "Not enough balls yet"}
         </p>
       )}
-      {v.kind === "few" ? (
-        <div className="mt-3 h-3 rounded-full bg-white/10" />
-      ) : (
-        <div className="mt-3 flex h-3 gap-0.5" aria-hidden>
-          <div
-            className={cn(
-              "h-full rounded-l-full",
-              v.kind === "owns" && v.winner === "a"
-                ? "bg-accent"
-                : v.kind === "owns"
-                  ? "bg-white/15"
-                  : "bg-white/30",
-            )}
-            style={{ width: `${share * 100}%` }}
-          />
-          <div
-            className={cn(
-              "h-full flex-1 rounded-r-full",
-              v.kind === "owns" && v.winner === "b"
-                ? "bg-accent"
-                : v.kind === "owns"
-                  ? "bg-white/15"
-                  : "bg-white/30",
-            )}
-          />
-        </div>
-      )}
+      {/* Initials at each end, so left and right map to the players. */}
+      <div className="mt-3 flex items-center gap-2" aria-hidden>
+        <span className={end}>{initials(data.a.displayName)}</span>
+        {v.kind === "few" ? (
+          <div className="h-3 flex-1 rounded-full bg-white/10" />
+        ) : (
+          <div className="flex h-3 flex-1 gap-0.5">
+            <div
+              className={cn(
+                "h-full rounded-l-full",
+                v.kind === "owns" && v.winner === "a"
+                  ? "bg-accent"
+                  : v.kind === "owns"
+                    ? "bg-white/15"
+                    : "bg-white/30",
+              )}
+              style={{ width: `${share * 100}%` }}
+            />
+            <div
+              className={cn(
+                "h-full flex-1 rounded-r-full",
+                v.kind === "owns" && v.winner === "b"
+                  ? "bg-accent"
+                  : v.kind === "owns"
+                    ? "bg-white/15"
+                    : "bg-white/30",
+              )}
+            />
+          </div>
+        )}
+        <span className={cn(end, "text-right")}>
+          {initials(data.b.displayName)}
+        </span>
+      </div>
     </div>
   );
 }
@@ -139,7 +152,7 @@ function DuelRow({
       </div>
       {duel.outs > 0 ? (
         <div
-          className="flex max-w-[50%] flex-wrap justify-end gap-1"
+          className="flex shrink-0 items-center gap-1"
           aria-label={`${duel.outs} out`}
         >
           {duel.outs > OUT_DOTS_MAX ? (
@@ -379,7 +392,9 @@ export default function ComparePage() {
                 {a.displayName}
               </TruncText>
             </div>
-            <span className="pt-5 text-[13px] font-semibold text-bg/70">VS</span>
+            <span className="pt-4 text-xl font-semibold tracking-tight text-accent">
+              VS
+            </span>
             <button
               type="button"
               onClick={() => setPicking(true)}
@@ -409,15 +424,22 @@ export default function ComparePage() {
           switching && "opacity-60",
         )}
       >
-        <section>
-          <p className="px-1 pb-2 text-[11px] font-semibold uppercase tracking-wide text-faint">
-            Head to head
-          </p>
-          <div className="divide-y divide-line rounded-2xl border border-line bg-surface shadow-card">
-            <DuelRow name={nameA} duel={data.aBats} />
-            <DuelRow name={nameB} duel={data.bBats} />
-          </div>
-        </section>
+        {/* Only the directions that happened; never met says so in the header. */}
+        {data.aBats.balls > 0 || data.bBats.balls > 0 ? (
+          <section>
+            <p className="px-1 pb-2 text-[11px] font-semibold uppercase tracking-wide text-faint">
+              Head to head
+            </p>
+            <div className="divide-y divide-line rounded-2xl border border-line bg-surface shadow-card">
+              {data.aBats.balls > 0 ? (
+                <DuelRow name={nameA} duel={data.aBats} />
+              ) : null}
+              {data.bBats.balls > 0 ? (
+                <DuelRow name={nameB} duel={data.bBats} />
+              ) : null}
+            </div>
+          </section>
+        ) : null}
 
         <section>
           <p className="px-1 pb-2 text-[11px] font-semibold uppercase tracking-wide text-faint">
