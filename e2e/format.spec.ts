@@ -144,6 +144,9 @@ test("ODI: picker, change batters before the first ball, switch to Test", async 
     await page.screenshot({ path: `${shots}-08-switch-sheet.png` });
     await page.getByRole("button", { name: /^TEST/ }).click();
     await expect(page.getByText("Minutes", { exact: true })).toBeVisible();
+    // Minutes can't go below the time already played, nor the 15 minute least.
+    for (let i = 0; i < 40; i++) await page.getByRole("button", { name: "Fewer minutes" }).click();
+    await expect(page.getByRole("button", { name: "Fewer minutes" }).locator("xpath=following-sibling::span[1]")).toHaveText("15");
     // The Switch button fades in.
     await page.waitForTimeout(300);
     await page.screenshot({ path: `${shots}-09-switch-to-test.png` });
@@ -153,6 +156,7 @@ test("ODI: picker, change batters before the first ball, switch to Test", async 
     s = await live(token, matchId);
     expect(s.ruleSnapshot.format).toBe("test");
     expect(s.live.totalRuns).toBe(1);
+    expect(s.clock?.durationMs).toBe(15 * 60000);
     await page.screenshot({ path: `${shots}-10-pad-now-test.png` });
 
     await open(page, "/home");
@@ -209,6 +213,10 @@ test("Test switched to ODI: overs can't go below what is bowled", async ({ page 
     const s = await live(token, matchId);
     expect(s.ruleSnapshot.format).toBe("limited");
     expect(s.ruleSnapshot.maxOversInnings).toBe(2);
+    // Each player's quota covers what they have already faced and bowled.
+    expect(s.ruleSnapshot.maxBallsPerBatsman).toBeGreaterThan(6);
+    expect(s.ruleSnapshot.maxOversPerBowler).toBeGreaterThanOrEqual(1);
+    expect(s.live.needRetire).toBe(false);
     expect(s.clock).toBeNull();
     expect(s.status).toBe("live");
     await page.screenshot({ path: `${shots}-22-pad-now-odi.png` });

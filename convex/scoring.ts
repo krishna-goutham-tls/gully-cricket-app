@@ -214,6 +214,54 @@ function battingQuota(
   };
 }
 
+/** ODI overs each, as New match allows it: even, 2 to 20. */
+const MIN_OVERS_PER_PLAYER = 2;
+const MAX_OVERS_PER_PLAYER = 20;
+
+/**
+ * The least ODI overs-each that fits what an innings has already done, using
+ * `buildRuleSnapshot`'s caps (a common player gets half). No batter past their
+ * balls, nobody at the crease already at them (they would have to retire on
+ * the spot), no bowler past their overs. Null when even the most is too few.
+ */
+function minOversPerPlayerFor(
+  match: Doc<"matches">,
+  innings: Doc<"innings">,
+  balls: Array<{
+    isLegal: boolean;
+    isRetire?: boolean;
+    strikerId: Id<"users">;
+    bowlerId: Id<"users">;
+  }>,
+): number | null {
+  const faced: Record<string, number> = {};
+  const bowled: Record<string, number> = {};
+  for (const b of balls) {
+    if (!b.isLegal || b.isRetire) continue;
+    faced[String(b.strikerId)] = (faced[String(b.strikerId)] ?? 0) + 1;
+    bowled[String(b.bowlerId)] = (bowled[String(b.bowlerId)] ?? 0) + 1;
+  }
+  const common = commonPlayerIdSet(match);
+  const crease = new Set(
+    [innings.currentStrikerId, innings.currentNonStrikerId]
+      .filter(Boolean)
+      .map(String),
+  );
+  // Each overs-each buys 6 balls (3 for a common player), batting or bowling.
+  const ballsPer = (id: string) =>
+    common.has(id) ? match.ruleSnapshot.ballsPerOver / 2 : match.ruleSnapshot.ballsPerOver;
+  let need = MIN_OVERS_PER_PLAYER;
+  for (const [id, n] of Object.entries(faced)) {
+    const must = crease.has(id) ? n + 1 : n;
+    need = Math.max(need, Math.ceil(must / ballsPer(id)));
+  }
+  for (const [id, n] of Object.entries(bowled)) {
+    need = Math.max(need, Math.ceil(n / ballsPer(id)));
+  }
+  if (need % 2 === 1) need += 1;
+  return need <= MAX_OVERS_PER_PLAYER ? need : null;
+}
+
 /**
  * Captain-resolved display label for a side: the stored name, unless it's the
  * default "Team A"/"Team B", in which case the captain (first player) is shown.
@@ -1640,10 +1688,40 @@ export const switchFormat = mutation({
         `Overs must be more than the ${oversBowled} already bowled`,
       );
     }
+
+    // ODI caps must fit what innings 1 has done, or someone is stopped at once.
+    let oversPerPlayer: number | undefined;
+    if (args.format === "limited") {
+      const least = innings
+        ? minOversPerPlayerFor(match, innings, await getBallsOrdered(ctx, innings._id))
+        : MIN_OVERS_PER_PLAYER;
+      if (least === null) {
+        throw new Error("Too much has been played to switch to ODI");
+      }
+      if (args.oversPerPlayer !== undefined && args.oversPerPlayer < least) {
+        throw new Error(
+          `Overs each must be at least ${least} — someone has already gone past fewer`,
+        );
+      }
+      oversPerPlayer = args.oversPerPlayer ?? least;
+    }
+
+    // The Test clock counts from the start of innings 1, so it must have time
+    // left; otherwise time is up the moment it starts.
+    const minutes = args.durationMinutes ?? DEFAULT_TEST_MINUTES;
+    if (args.format === "test" && innings) {
+      const playedMs = Date.now() - innings._creationTime;
+      if (minutes * 60000 <= playedMs) {
+        throw new Error(
+          `Minutes must be more than the ${Math.floor(playedMs / 60000)} already played`,
+        );
+      }
+    }
+
     const built = buildRuleSnapshot({
       format: args.format,
       overs,
-      oversPerPlayer: args.format === "limited" ? args.oversPerPlayer : undefined,
+      oversPerPlayer,
       battingMode: rules.battingModeDefault,
       lastBatsmanAlone: rules.lastBatsmanAlone,
     });
@@ -1654,7 +1732,7 @@ export const switchFormat = mutation({
     const clock =
       args.format === "test"
         ? {
-            ...buildMatchClock(args.durationMinutes ?? DEFAULT_TEST_MINUTES),
+            ...buildMatchClock(minutes),
             // Not started yet: startInnings starts it.
             ...(innings ? { startedAt: innings._creationTime } : {}),
           }
@@ -2346,8 +2424,22 @@ export const liveState = query({
       canScore,
       ruleSnapshot: rules,
       clock: publicMatchClock(match.clock),
-      /** A series match keeps the series format: no Switch format. */
-      inSeries: match.tournamentId !== undefined,
+      /**
+       * Switch format is open (a teams friendly in innings 1): when innings 1
+       * began, for the Test clock, and the least ODI overs-each that fits it
+       * (null: none does). Null otherwise.
+       */
+      formatSwitch:
+        !isIndividuals(match) &&
+        !match.tournamentId &&
+        inningsList.length === 1 &&
+        currentInn?.inningsNo === 1 &&
+        currentInn.status === "in_progress"
+          ? {
+              startedAt: currentInn._creationTime,
+              minOversPerPlayer: minOversPerPlayerFor(match, currentInn, inningsBalls),
+            }
+          : null,
       sideA: await sideInfo("A"),
       sideB: await sideInfo("B"),
       battingFirst: match.battingFirst,

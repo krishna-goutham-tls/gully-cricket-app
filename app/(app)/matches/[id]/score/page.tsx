@@ -219,6 +219,8 @@ export default function ScorePage() {
   const [switchTo, setSwitchTo] = useState<"limited" | "test" | null>(null);
   const [switchOvers, setSwitchOvers] = useState(0);
   const [switchMinutes, setSwitchMinutes] = useState(0);
+  // Minutes since innings 1 began, taken when the sheet opens.
+  const [switchPlayedMinutes, setSwitchPlayedMinutes] = useState(0);
   // userId pins the message under the row it came from; null = the guest box.
   const [squadError, setSquadError] = useState<{
     userId: string | null;
@@ -872,12 +874,17 @@ export default function ScorePage() {
   // ODI ⇄ Test while innings 1 is on: the group picked one and meant the
   // other, or decided to play on. A series keeps its format.
   const currentFormat = isTest ? "test" : "limited";
-  const canSwitchFormat =
-    !ind &&
-    !state.inSeries &&
-    live.inningsNo === 1 &&
-    state.innings.length === 1 &&
-    (isTest || features.testMatches);
+  // Null unless a teams friendly is in innings 1 (series keep their format).
+  const formatSwitch = state.formatSwitch;
+  const canSwitchFormat = !!formatSwitch && (isTest || features.testMatches);
+  // ODI caps must fit what innings 1 has done; null = none does.
+  const minOversPerPlayer = formatSwitch?.minOversPerPlayer ?? null;
+  // A Test's clock runs from the start of innings 1, so it needs time left:
+  // the least minutes is the next stepper step above the time played.
+  const minSwitchMinutes = Math.max(
+    MIN_TEST_MINUTES,
+    (Math.floor(switchPlayedMinutes / 5) + 1) * 5,
+  );
   // ODI overs must stay above what is bowled, so a switch never ends innings 1.
   const minSwitchOvers =
     Math.floor(live.legalBalls / state.ruleSnapshot.ballsPerOver) + 1;
@@ -889,20 +896,27 @@ export default function ScorePage() {
     const opp = odi?.oversPerPlayer;
     return {
       odiOvers: Math.max(minSwitchOvers, odi?.overs ?? getLastOvers("limited")),
-      oversPerPlayer:
+      oversPerPlayer: Math.max(
+        minOversPerPlayer ?? 2,
         opp !== undefined && Number.isInteger(opp) && opp >= 2 && opp <= 20 && opp % 2 === 0
           ? opp
           : getLastOversPerPlayer(),
+      ),
       testOvers: Math.max(minSwitchOvers, test?.overs ?? getLastOvers("test")),
-      testMinutes:
-        mins !== undefined &&
-        Number.isInteger(mins) &&
-        mins >= MIN_TEST_MINUTES &&
-        mins <= MAX_TEST_MINUTES
-          ? mins
-          : test
-            ? DEFAULT_TEST_MINUTES
-            : getLastDurationMinutes(),
+      testMinutes: Math.min(
+        MAX_TEST_MINUTES,
+        Math.max(
+          minSwitchMinutes,
+          mins !== undefined &&
+            Number.isInteger(mins) &&
+            mins >= MIN_TEST_MINUTES &&
+            mins <= MAX_TEST_MINUTES
+            ? mins
+            : test
+              ? DEFAULT_TEST_MINUTES
+              : getLastDurationMinutes(),
+        ),
+      ),
     };
   })();
   // 0 = not touched yet: show the default, which may still be loading.
@@ -912,6 +926,9 @@ export default function ScorePage() {
     setSwitchTo(null);
     setSwitchOvers(0);
     setSwitchMinutes(0);
+    setSwitchPlayedMinutes(
+      formatSwitch ? (Date.now() - formatSwitch.startedAt) / 60000 : 0,
+    );
     setSheet({ kind: "format" });
   }
 
@@ -1766,6 +1783,12 @@ export default function ScorePage() {
                       kind={f === "test" ? "test" : "odi"}
                       current={f === currentFormat}
                       selected={f === switchTo}
+                      disabled={
+                        f !== currentFormat &&
+                        (f === "test"
+                          ? minSwitchMinutes > MAX_TEST_MINUTES
+                          : minOversPerPlayer === null)
+                      }
                       onClick={() => setSwitchTo(f === currentFormat ? null : f)}
                     />
                   ))}
@@ -1779,7 +1802,7 @@ export default function ScorePage() {
                         incLabel="More minutes"
                         onDec={() =>
                           setSwitchMinutes(
-                            Math.max(MIN_TEST_MINUTES, shownSwitchMinutes - 5),
+                            Math.max(minSwitchMinutes, shownSwitchMinutes - 5),
                           )
                         }
                         onInc={() =>

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { api, community, newTest, person, type Person, type T } from "./fixtures";
 import type { Id } from "../../convex/_generated/dataModel";
 
@@ -322,5 +322,113 @@ describe("last settings per format", () => {
     expect(last!.odi).toMatchObject({ overs: 8, oversPerPlayer: 4 });
     expect(last!.test).toMatchObject({ overs: 80, minutes: 75 });
     expect(last!.individuals).toMatchObject({ oversEach: 3 });
+  });
+});
+
+describe("a switch never stops play at once", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test("Test to ODI: overs each starts above what innings 1 already used", async () => {
+    const { t, people, orgId } = await setup({ tests: true });
+    const [asha, ravi, teja, kiran, meera] = people;
+    const token = asha.token;
+    // One batter at a time, so Asha faces every ball.
+    const { matchId } = await t.mutation(api.matches.create, {
+      token, orgId, format: "test", overs: 100, durationMinutes: 60, battingMode: "single",
+      sideAPlayerIds: [asha.userId, ravi.userId, teja.userId],
+      sideBPlayerIds: [kiran.userId, meera.userId],
+    });
+    await t.mutation(api.scoring.setBattingFirst, { token, matchId, side: "A" });
+    await t.mutation(api.scoring.startInnings, {
+      token, matchId, strikerId: asha.userId, openingBowlerId: kiran.userId,
+    });
+    for (let i = 0; i < 6; i++) await t.mutation(api.scoring.recordBall, { token, matchId, runsBat: 0 });
+    await t.mutation(api.scoring.setBowler, { token, matchId, bowlerId: meera.userId });
+    for (let i = 0; i < 6; i++) await t.mutation(api.scoring.recordBall, { token, matchId, runsBat: 0 });
+    await t.mutation(api.scoring.setBowler, { token, matchId, bowlerId: kiran.userId });
+    await t.mutation(api.scoring.recordBall, { token, matchId, runsBat: 1 });
+
+    // Asha has faced 13 and is still in: 2 each (12 balls) would stop her now,
+    // and 3 is not even. The least is 4.
+    const s = await t.query(api.scoring.liveState, { token, matchId });
+    expect(s!.formatSwitch!.minOversPerPlayer).toBe(4);
+    await expect(
+      t.mutation(api.scoring.switchFormat, { token, matchId, format: "limited", overs: 10, oversPerPlayer: 2 }),
+    ).rejects.toThrow(/at least 4/);
+
+    await t.mutation(api.scoring.switchFormat, { token, matchId, format: "limited", overs: 10 });
+    const match = await t.run((ctx) => ctx.db.get(matchId));
+    expect(match!.ruleSnapshot.maxBallsPerBatsman).toBe(24);
+    expect(match!.ruleSnapshot.maxOversPerBowler).toBe(4);
+    // She bats on, and Kiran (7 balls) is under his 4 overs.
+    const after = await t.query(api.scoring.liveState, { token, matchId });
+    expect(after!.live!.needRetire).toBe(false);
+    await t.mutation(api.scoring.recordBall, { token, matchId, runsBat: 2 });
+  });
+
+  test("a common player's halves count: their balls need twice the overs each", async () => {
+    const { t, people, orgId } = await setup({ tests: true });
+    const [asha, ravi, teja, kiran, meera] = people;
+    const token = asha.token;
+    // Teja plays for both sides and bowls 7 balls: half caps, 3 balls a step.
+    const { matchId } = await t.mutation(api.matches.create, {
+      token, orgId, format: "test", overs: 100,
+      sideAPlayerIds: [asha.userId, ravi.userId, teja.userId],
+      sideBPlayerIds: [kiran.userId, meera.userId, teja.userId],
+    });
+    await t.mutation(api.scoring.setBattingFirst, { token, matchId, side: "A" });
+    await t.mutation(api.scoring.startInnings, {
+      token, matchId, strikerId: asha.userId, nonStrikerId: ravi.userId, openingBowlerId: teja.userId,
+    });
+    for (let i = 0; i < 6; i++) await t.mutation(api.scoring.recordBall, { token, matchId, runsBat: 1 });
+    await t.mutation(api.scoring.setBowler, { token, matchId, bowlerId: kiran.userId });
+    for (let i = 0; i < 6; i++) await t.mutation(api.scoring.recordBall, { token, matchId, runsBat: 1 });
+    await t.mutation(api.scoring.setBowler, { token, matchId, bowlerId: teja.userId });
+    await t.mutation(api.scoring.recordBall, { token, matchId, runsBat: 1 });
+    // Teja: 7 balls at 3 a step = 3, rounded up to even = 4.
+    const s = await t.query(api.scoring.liveState, { token, matchId });
+    expect(s!.formatSwitch!.minOversPerPlayer).toBe(4);
+  });
+
+  test("ODI to Test: the minutes must be more than the time already played", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const t0 = new Date("2026-12-28T10:00:00Z").getTime();
+    vi.setSystemTime(t0);
+    const { t, people, orgId } = await setup({ tests: true });
+    const token = people[0].token;
+    const matchId = await start(t, orgId, people);
+    const inn = await t.run((ctx) => ctx.db.query("innings").collect());
+    const s = await t.query(api.scoring.liveState, { token, matchId });
+    expect(s!.formatSwitch!.startedAt).toBe(inn[0]._creationTime);
+
+    vi.setSystemTime(t0 + 71 * 60000);
+    await expect(
+      t.mutation(api.scoring.switchFormat, { token, matchId, format: "test", durationMinutes: 60 }),
+    ).rejects.toThrow(/more than the 70 already played/);
+    await expect(
+      t.mutation(api.scoring.switchFormat, { token, matchId, format: "test", durationMinutes: 70 }),
+    ).rejects.toThrow(/already played/);
+
+    await t.mutation(api.scoring.switchFormat, { token, matchId, format: "test", overs: 100, durationMinutes: 75 });
+    const match = await t.run((ctx) => ctx.db.get(matchId));
+    expect(match!.clock!.durationMs).toBe(75 * 60000);
+    expect(match!.clock!.startedAt).toBe(inn[0]._creationTime);
+  });
+
+  test("past the longest Test, the switch is refused", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const t0 = new Date("2026-12-28T10:00:00Z").getTime();
+    vi.setSystemTime(t0);
+    const { t, people, orgId } = await setup({ tests: true });
+    const token = people[0].token;
+    const matchId = await start(t, orgId, people);
+    vi.setSystemTime(t0 + 200 * 60000);
+    await expect(
+      t.mutation(api.scoring.switchFormat, { token, matchId, format: "test", durationMinutes: 180 }),
+    ).rejects.toThrow(/already played/);
+    const match = await t.run((ctx) => ctx.db.get(matchId));
+    expect(match!.ruleSnapshot.format).toBe("limited");
   });
 });
