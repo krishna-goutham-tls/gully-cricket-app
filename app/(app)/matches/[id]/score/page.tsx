@@ -33,7 +33,14 @@ import { matchBoardLabel, matchBoardLine } from "@/lib/matchBoard";
 import { useWakeLock } from "@/lib/useWakeLock";
 import { cn, errorMessage } from "@/lib/utils";
 import { useMutation, useQuery } from "convex/react";
-import { ArrowLeft, ChevronDown, Eye, Undo2, Users } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowLeftRight,
+  ChevronDown,
+  Eye,
+  Undo2,
+  Users,
+} from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -1225,7 +1232,9 @@ export default function ScorePage() {
           )}
         >
           {/* Gold fill marks who is facing — readable at a glance mid-over */}
-          <div className="flex flex-col rounded-2xl bg-accent/20 px-2 py-2 ring-1 ring-accent/60">
+          {/* Gold ring and label mark who is facing; the fill stays neutral so
+              it reads the same on every format colour. */}
+          <div className="flex flex-col rounded-2xl bg-white/[0.05] px-2 py-2 ring-1 ring-accent/60">
             <p className="font-semibold uppercase tracking-wide text-accent">
               {lastMan ? "Last man" : solo ? "Batting" : "On strike"}
             </p>
@@ -1749,12 +1758,14 @@ export default function ScorePage() {
                                     : "border-line text-ink active:border-accent active:bg-accent-soft",
                                 )}
                               >
-                                {p.displayName}
-                                {isOther ? (
-                                  <span className="block text-[11px] font-normal text-faint">
-                                    Swap ends
-                                  </span>
-                                ) : null}
+                                <span className="flex items-center gap-1.5">
+                                  <span className="min-w-0">{p.displayName}</span>
+                                  {isOther ? (
+                                    <span role="img" aria-label="Swap ends" className="shrink-0 text-muted">
+                                      <ArrowLeftRight aria-hidden className="h-4 w-4" />
+                                    </span>
+                                  ) : null}
+                                </span>
                               </button>
                             );
                           })}

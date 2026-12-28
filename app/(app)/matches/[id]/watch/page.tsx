@@ -210,7 +210,7 @@ export default function WatchPage() {
                 solo ? "grid-cols-2" : "grid-cols-3",
               )}
             >
-              <div className="rounded-2xl bg-accent/20 px-2 py-2 ring-1 ring-accent/60">
+              <div className="rounded-2xl bg-white/[0.05] px-2 py-2 ring-1 ring-accent/60">
                 <p className="font-semibold uppercase tracking-wide text-accent">
                   {solo ? "Batting" : "On strike"}
                 </p>

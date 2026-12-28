@@ -784,7 +784,7 @@ export default function NewMatchPage() {
           };
     return (
       <div className="flex min-h-dvh flex-col bg-bg pb-[calc(2rem+env(safe-area-inset-bottom))] pt-[calc(var(--safe-top)+1rem)]">
-        <main className="mx-auto w-full max-w-md px-5">
+        <main className="mx-auto flex w-full max-w-md flex-1 flex-col px-5">
           <Link
             href="/home"
             aria-label="Back"
@@ -795,7 +795,8 @@ export default function NewMatchPage() {
           <h1 className="mt-2 text-2xl font-semibold tracking-tight text-ink">
             What are we playing?
           </h1>
-          <div className="mt-6 space-y-3">
+          {/* Tiles sit low, in thumb reach; the question stays on top. */}
+          <div className="mt-auto space-y-3 pt-6">
             {kinds.map((k) => (
               <FormatTile
                 key={k}

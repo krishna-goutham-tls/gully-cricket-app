@@ -48,6 +48,14 @@ test("ODI: picker, change batters before the first ball, switch to Test", async 
     }
     await expect(page.getByRole("button", { name: /^ODI \d+ ov$/ })).toBeVisible();
     await noSidewaysScroll(page);
+    // The question on top, the tiles low in thumb reach, nothing overlapping.
+    const title = (await page.getByRole("heading", { name: "What are we playing?" }).boundingBox())!;
+    const tiles = page.getByRole("button", { name: /^(ODI|TEST|INDIVIDUALS)/ });
+    const top = (await tiles.first().boundingBox())!;
+    const bottom = (await tiles.last().boundingBox())!;
+    expect(title.y + title.height).toBeLessThan(top.y);
+    expect(bottom.y + bottom.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+    expect(page.viewportSize()!.height - (bottom.y + bottom.height)).toBeLessThan(80);
     await page.screenshot({ path: `${shots}-01-picker.png` });
 
     // One tap, straight on. Back returns to the picker.
