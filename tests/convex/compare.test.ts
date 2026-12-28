@@ -141,6 +141,8 @@ describe("stats.compare", () => {
     const balaVs = profile.vsBatters.find((r) => r.userId === bala.userId)!;
     expect(c.bBats).toEqual({ runs: balaVs.runs, balls: balaVs.balls, outs: balaVs.outs });
     expect(c.aBats).toEqual({ runs: 12, balls: 6, outs: 0 });
+    // Never out: no side-by-side average, even though the profile shows runs.
+    expect(c.a.batting?.average).toBeNull();
 
     // One over each way is not enough to call it.
     expect(c.verdict.kind).toBe("few");
@@ -190,6 +192,58 @@ describe("stats.compare", () => {
     expect(season.aBats.balls).toBe(6);
     expect(allTime.a.matches).toBe(2);
     expect(allTime.aBats.balls).toBe(12);
+  });
+
+  test("a rate with nothing under it is null, not 0", async () => {
+    const t = newTest();
+    const asha = await person(t, "Asha");
+    const bala = await person(t, "Bala");
+    const chitra = await person(t, "Chitra");
+    const dev = await person(t, "Dev");
+    const orgId = await community(t, asha, [bala, chitra, dev], { [String(dev.userId)]: ["junior"] });
+    // Asha bowls her whole over to Dev, a junior, so none of her balls count.
+    await play(t, asha, orgId, [asha, chitra], [dev, bala], [
+      { striker: asha, other: chitra, bowler: bala, balls: [] },
+      { striker: dev, other: bala, bowler: asha, balls: [] },
+    ]);
+    const c = (await t.query(api.stats.compare, {
+      token: asha.token,
+      orgId,
+      userId: asha.userId,
+      otherId: bala.userId,
+    }))!;
+    expect(c.a.bowling).not.toBeNull();
+    expect(c.a.bowling!.economy).toBeNull();
+    // Bala never faced a ball: no strike rate and no average either.
+    expect(c.b.batting).toBeNull();
+    expect(c.b.bowling!.economy).not.toBeNull();
+  });
+
+  test("only players of the community, sandbox included", async () => {
+    const { t, asha, bala, orgId, match } = await setup();
+    await match();
+    const outsider = await person(t, "Esha");
+    await community(t, outsider, []);
+    const ask = (o: Id<"orgs">, otherId: Id<"users">) =>
+      t.query(api.stats.compare, { token: asha.token, orgId: o, userId: asha.userId, otherId });
+    expect(await ask(orgId, outsider.userId)).toBeNull();
+    expect(await ask(orgId, bala.userId)).not.toBeNull();
+
+    const { orgId: sandbox } = await t.mutation(api.orgs.enterSandbox, { token: asha.token, orgId });
+    expect(await ask(sandbox, bala.userId)).not.toBeNull();
+    expect(await ask(sandbox, outsider.userId)).toBeNull();
+    // Joined the real community after the sandbox copied its members.
+    const late = await person(t, "Farah");
+    await t.run((ctx) =>
+      ctx.db.insert("orgMembers", {
+        orgId,
+        userId: late.userId,
+        roles: ["player"],
+        status: "active",
+        requestedAt: Date.now(),
+      } as never),
+    );
+    expect(await ask(sandbox, late.userId)).not.toBeNull();
   });
 
   test("a player against themselves is nothing", async () => {

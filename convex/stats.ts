@@ -2400,8 +2400,10 @@ export const playerStats = query({
  *
  * Read cost: both players' own `playerMatchStats` rows and A's own
  * `playerMatchups` rows in the window (by_org_user_date each), the two user
- * docs, the org (and its parent, for a sandbox) and the season. No
- * community-wide read and no match docs, so it stays the size of two careers.
+ * docs, one `orgMembers` row each (by_org_user; a sandbox also checks its
+ * real community for a player missing from its copy), the org (and its
+ * parent, for a sandbox) and the season. No community-wide read and no match
+ * docs, so it stays the size of two careers.
  */
 export const compare = query({
   args: {
@@ -2422,6 +2424,23 @@ export const compare = query({
     if (!(await orgFeatureOn(ctx, orgId, "compare"))) return null;
     const [a, b] = await Promise.all([ctx.db.get(userId), ctx.db.get(otherId)]);
     if (!a || !b) return null;
+    // Only players of this community, so a stray id cannot read anyone's name.
+    // A sandbox copies its community's members; a player added to the real
+    // community since still counts.
+    const org = await ctx.db.get(orgId);
+    const inCommunity = async (id: Id<"users">) => {
+      for (const o of [orgId, org?.isSandbox ? org.sandboxForOrgId : undefined]) {
+        if (!o) continue;
+        const row = await ctx.db
+          .query("orgMembers")
+          .withIndex("by_org_user", (q) => q.eq("orgId", o).eq("userId", id))
+          .unique();
+        if (row) return true;
+      }
+      return false;
+    };
+    const [aIn, bIn] = await Promise.all([inCommunity(userId), inCommunity(otherId)]);
+    if (!aIn || !bIn) return null;
 
     let window: Window = {};
     if (seasonId) {
@@ -2463,12 +2482,15 @@ export const compare = query({
         matches: rows.filter(
           (r) => inWindow(r, window) && (r.named || r.bat || r.bowl),
         ).length,
+        // A rate with nothing under it is null, not 0, so the screen shows
+        // "–" and never calls an invented number the better one. Never out
+        // means no batting average, not runs as the average.
         batting: bat
           ? {
               runs: bat.runs,
-              average:
-                bat.dismissals > 0 ? bat.runs / bat.dismissals : bat.runs,
-              strikeRate: bat.balls > 0 ? (bat.runs / bat.balls) * 100 : 0,
+              average: bat.dismissals > 0 ? bat.runs / bat.dismissals : null,
+              strikeRate:
+                bat.balls > 0 ? (bat.runs / bat.balls) * 100 : null,
             }
           : null,
         bowling: bowl
@@ -2477,7 +2499,7 @@ export const compare = query({
               economy:
                 bowl.countedBalls > 0
                   ? bowl.countedRuns / (bowl.countedBalls / 6)
-                  : 0,
+                  : null,
             }
           : null,
         catches: snap.catches.get(key) ?? 0,
