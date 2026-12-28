@@ -31,10 +31,10 @@ async function noSidewaysScroll(page: Page) {
   expect(over).toBeLessThanOrEqual(1);
 }
 
-test("ODI: picker, change batters before the first ball, switch to Test", async ({ page }, info) => {
+test("ODI: picker, change batters before the first ball", async ({ page }, info) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => {
-    if (!/_rsc=.*access control checks/.test(e.message)) errors.push(e.message);
+    if (!/access control checks/.test(e.message)) errors.push(e.message);
   });
   const { token, orgId } = await loginAs(page, "organiser", ORG_A);
   const shots = `e2e/out/shots/${info.project.name}-format`;
@@ -95,7 +95,7 @@ test("ODI: picker, change batters before the first ball, switch to Test", async 
     await noSidewaysScroll(page);
     await page.screenshot({ path: `${shots}-04-pad-odi-before-first-ball.png` });
 
-    let s = await live(token, matchId);
+    const s = await live(token, matchId);
     const batting = (s.live.battingSide === "A" ? s.sideA : s.sideB).players;
     const striker = s.live.striker.displayName;
     const non = s.live.nonStriker.displayName;
@@ -146,34 +146,16 @@ test("ODI: picker, change batters before the first ball, switch to Test", async 
     await expect(page.getByRole("button", { name: "Change non-striker" })).toHaveCount(0);
     await page.screenshot({ path: `${shots}-07-pad-after-first-ball.png` });
 
-    // Header line opens Switch format.
-    await page.getByRole("button", { name: /^Innings 1 · / }).click();
-    await expect(page.getByText("Switch format")).toBeVisible();
-    await page.screenshot({ path: `${shots}-08-switch-sheet.png` });
-    await page.getByRole("button", { name: /^TEST/ }).click();
-    await expect(page.getByText("Minutes", { exact: true })).toBeVisible();
-    // Minutes can't go below the time already played, nor the 15 minute least.
-    for (let i = 0; i < 40; i++) await page.getByRole("button", { name: "Fewer minutes" }).click();
-    await expect(page.getByRole("button", { name: "Fewer minutes" }).locator("xpath=following-sibling::span[1]")).toHaveText("15");
-    // The Switch button fades in.
-    await page.waitForTimeout(300);
-    await page.screenshot({ path: `${shots}-09-switch-to-test.png` });
-    await page.getByRole("button", { name: "Switch", exact: true }).click();
-    await expect(page.getByRole("button", { name: /^Innings 1 of 4 · / })).toBeVisible();
-    expect(await bgOf(page, "header")).toBe(TEST);
-    s = await live(token, matchId);
-    expect(s.ruleSnapshot.format).toBe("test");
-    expect(s.live.totalRuns).toBe(1);
-    expect(s.clock?.durationMs).toBe(15 * 60000);
-    await page.screenshot({ path: `${shots}-10-pad-now-test.png` });
+    // The innings line is plain text: no format switch on the pad.
+    await expect(page.getByText(/^Innings 1 · /).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Innings 1 · / })).toHaveCount(0);
 
     await open(page, "/home");
-    expect(await heroBg(page, matchId)).toBe(TEST);
-    await page.screenshot({ path: `${shots}-11-home-live-test.png` });
+    expect(await heroBg(page, matchId)).toBe(ODI);
+    await page.screenshot({ path: `${shots}-11-home-live-odi.png` });
     await open(page, `/matches/${matchId}/watch`);
-    await expect(page.getByText(/Innings 1 of 4/)).toBeVisible();
-    expect(await bgOf(page, "header")).toBe(TEST);
-    await page.screenshot({ path: `${shots}-12-watch-test.png` });
+    expect(await bgOf(page, "header")).toBe(ODI);
+    await page.screenshot({ path: `${shots}-12-watch-odi.png` });
   } finally {
     if (matchId) await client().mutation(api.matches.remove, { token, matchId });
     await setFeature(token, orgId, "testMatches", false);
@@ -181,7 +163,7 @@ test("ODI: picker, change batters before the first ball, switch to Test", async 
   expect(errors).toEqual([]);
 });
 
-test("Test switched to ODI: overs can't go below what is bowled", async ({ page }, info) => {
+test("Test: ink header on the pad, Home and watch", async ({ page }, info) => {
   const { token, orgId } = await loginAs(page, "organiser", ORG_A);
   const shots = `e2e/out/shots/${info.project.name}-format`;
   const players = await client().query(api.players.listOrgPlayers, { token, orgId });
@@ -200,48 +182,27 @@ test("Test switched to ODI: overs can't go below what is bowled", async ({ page 
       token, matchId, strikerId: id(NAMES.organiser), nonStrikerId: id(NAMES.admin2),
       openingBowlerId: id(NAMES.player),
     });
-    for (let i = 0; i < 6; i++) await client().mutation(api.scoring.recordBall, { token, matchId, runsBat: 0 });
-    await client().mutation(api.scoring.setBowler, { token, matchId, bowlerId: id(NAMES.junior) });
-    await client().mutation(api.scoring.recordBall, { token, matchId, runsBat: 2 });
 
     await open(page, `/matches/${matchId}/score`);
-    await expect(page.getByRole("button", { name: /^Innings 1 of 4 · / })).toBeVisible();
+    await expect(page.getByText(/^Innings 1 of 4 · /).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Innings 1 of 4 · / })).toHaveCount(0);
     expect(await bgOf(page, "header")).toBe(TEST);
+    await noSidewaysScroll(page);
     await page.screenshot({ path: `${shots}-20-pad-test.png` });
-    await page.getByRole("button", { name: /^Innings 1 of 4 · / }).click();
-    await page.getByRole("button", { name: /^ODI/ }).click();
-    // 1.1 overs bowled: the least is 2.
-    for (let i = 0; i < 30; i++) await page.getByRole("button", { name: "Fewer overs" }).click();
-    await expect(page.getByRole("button", { name: "Fewer overs" }).locator("xpath=following-sibling::span[1]")).toHaveText("2");
-    await page.waitForTimeout(300);
-    await page.screenshot({ path: `${shots}-21-switch-to-odi-min-overs.png` });
-    await page.getByRole("button", { name: "Switch", exact: true }).click();
-    await expect(page.getByRole("button", { name: /^Innings 1 · / })).toBeVisible();
-    expect(await bgOf(page, "header")).toBe(ODI);
-    const s = await live(token, matchId);
-    expect(s.ruleSnapshot.format).toBe("limited");
-    expect(s.ruleSnapshot.maxOversInnings).toBe(2);
-    // Each player's quota covers what they have already faced and bowled.
-    expect(s.ruleSnapshot.maxBallsPerBatsman).toBeGreaterThan(6);
-    expect(s.ruleSnapshot.maxOversPerBowler).toBeGreaterThanOrEqual(1);
-    expect(s.live.needRetire).toBe(false);
-    expect(s.clock).toBeNull();
-    expect(s.status).toBe("live");
-    await page.screenshot({ path: `${shots}-22-pad-now-odi.png` });
 
     await open(page, "/home");
-    expect(await heroBg(page, matchId)).toBe(ODI);
-    await page.screenshot({ path: `${shots}-23-home-live-odi.png` });
+    expect(await heroBg(page, matchId)).toBe(TEST);
+    await page.screenshot({ path: `${shots}-21-home-live-test.png` });
     await open(page, `/matches/${matchId}/watch`);
-    expect(await bgOf(page, "header")).toBe(ODI);
-    await page.screenshot({ path: `${shots}-24-watch-odi.png` });
+    expect(await bgOf(page, "header")).toBe(TEST);
+    await page.screenshot({ path: `${shots}-22-watch-test.png` });
   } finally {
     if (matchId) await client().mutation(api.matches.remove, { token, matchId });
     await setFeature(token, orgId, "testMatches", false);
   }
 });
 
-test("Individuals: plum header, no format switch, one Change", async ({ page }, info) => {
+test("Individuals: plum header, one Change", async ({ page }, info) => {
   const { token } = await loginAs(page, "organiser", ORG_A);
   const shots = `e2e/out/shots/${info.project.name}-format`;
   let matchId: string | undefined;

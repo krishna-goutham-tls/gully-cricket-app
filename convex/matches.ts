@@ -204,9 +204,8 @@ export const listPage = query({
 /**
  * The community's last settings for each format, from its last friendly of
  * that format (a series match has its own rules, an abandoned one may be a
- * mistake). New match shows them on its format tiles and starts from them;
- * Switch format on the pad starts from them too, so every phone starts the
- * same. Null for a format the community has not played in its last
+ * mistake). New match shows them on its format tiles and starts from them,
+ * so every phone starts the same. Null for a format the community has not played in its last
  * `MAX_LIST` matches: the phone's own values cover that.
  * Read cost: one indexed read of up to `MAX_LIST` match docs, nothing else.
  */

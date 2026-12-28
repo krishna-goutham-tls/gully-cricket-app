@@ -2,7 +2,6 @@
 
 import { formatBg, type FormatKind } from "@/lib/formatColor";
 import { cn } from "@/lib/utils";
-import { Check } from "lucide-react";
 
 const WORD: Record<FormatKind, string> = {
   odi: "ODI",
@@ -32,58 +31,34 @@ function FormatMark({ kind }: { kind: FormatKind }) {
 
 /**
  * One format, filled with its colour. New match stacks three as its first
- * screen; Switch format on the pad shows two side by side (`compact`).
+ * screen, so the group picks the format before anything else.
  */
 export function FormatTile({
   kind,
   note,
-  compact,
-  selected,
-  current,
-  disabled,
   onClick,
 }: {
   kind: FormatKind;
   /** The community's last setting, e.g. "10 ov". Absent while it loads. */
   note?: string;
-  compact?: boolean;
-  /** Picked in a sheet, waiting for its button. */
-  selected?: boolean;
-  /** What the match is now. */
-  current?: boolean;
-  disabled?: boolean;
   onClick: () => void;
 }) {
   return (
     <button
       type="button"
-      aria-pressed={compact ? !!selected : undefined}
-      disabled={disabled}
       onClick={onClick}
       className={cn(
-        "flex w-full items-center justify-between gap-3 rounded-2xl text-left text-bg shadow-card transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40",
+        "flex min-h-28 w-full items-center justify-between gap-3 rounded-2xl px-5 py-4 text-left text-bg shadow-card transition active:scale-[0.98]",
         formatBg(kind),
-        compact ? "min-h-16 px-4 py-3" : "min-h-28 px-5 py-4",
-        selected && "ring-2 ring-accent ring-offset-2 ring-offset-surface",
       )}
     >
       <span className="min-w-0">
-        <span
-          className={cn(
-            "flex items-center gap-1.5 font-semibold tracking-tight",
-            compact ? "text-xl" : "text-2xl",
-          )}
-        >
+        <span className="block text-2xl font-semibold tracking-tight">
           {WORD[kind]}
-          {current ? (
-            <Check aria-label="Now" className="h-5 w-5 text-accent" strokeWidth={3} />
-          ) : null}
         </span>
-        {compact ? null : (
-          <span className="tabular mt-1 block text-[13px] font-semibold text-bg/70">
-            {note ?? "\u00a0"}
-          </span>
-        )}
+        <span className="tabular mt-1 block text-[13px] font-semibold text-bg/70">
+          {note ?? "\u00a0"}
+        </span>
       </span>
       <FormatMark kind={kind} />
     </button>

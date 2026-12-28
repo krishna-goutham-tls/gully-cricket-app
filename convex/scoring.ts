@@ -26,15 +26,10 @@ import {
   winnersOf,
 } from "./lib/individuals";
 import {
-  buildMatchClock,
-  DEFAULT_TEST_MINUTES,
   pauseMatchClock,
   publicMatchClock,
   resumeMatchClock,
 } from "./lib/clock";
-import { buildRuleSnapshot } from "./lib/rules";
-import { orgFeatureOn } from "./lib/features";
-import { matchFormat } from "./schema";
 
 type Side = "A" | "B";
 
@@ -212,56 +207,6 @@ function battingQuota(
     eligible: pot > 0 ? [...owed, ...spentOwn] : owed,
     canFace,
   };
-}
-
-/** ODI overs each, as New match allows it: even, 2 to 20. */
-const MIN_OVERS_PER_PLAYER = 2;
-const MAX_OVERS_PER_PLAYER = 20;
-/** A switch to Test leaves at least one stepper step (5 min) on the clock. */
-const SWITCH_MIN_LEFT_MS = 5 * 60000;
-
-/**
- * The least ODI overs-each that fits what an innings has already done, using
- * `buildRuleSnapshot`'s caps (a common player gets half). No batter past their
- * balls, nobody at the crease already at them (they would have to retire on
- * the spot), no bowler past their overs. Null when even the most is too few.
- */
-function minOversPerPlayerFor(
-  match: Doc<"matches">,
-  innings: Doc<"innings">,
-  balls: Array<{
-    isLegal: boolean;
-    isRetire?: boolean;
-    strikerId: Id<"users">;
-    bowlerId: Id<"users">;
-  }>,
-): number | null {
-  const faced: Record<string, number> = {};
-  const bowled: Record<string, number> = {};
-  for (const b of balls) {
-    if (!b.isLegal || b.isRetire) continue;
-    faced[String(b.strikerId)] = (faced[String(b.strikerId)] ?? 0) + 1;
-    bowled[String(b.bowlerId)] = (bowled[String(b.bowlerId)] ?? 0) + 1;
-  }
-  const common = commonPlayerIdSet(match);
-  const crease = new Set(
-    [innings.currentStrikerId, innings.currentNonStrikerId]
-      .filter(Boolean)
-      .map(String),
-  );
-  // Each overs-each buys 6 balls (3 for a common player), batting or bowling.
-  const ballsPer = (id: string) =>
-    common.has(id) ? match.ruleSnapshot.ballsPerOver / 2 : match.ruleSnapshot.ballsPerOver;
-  let need = MIN_OVERS_PER_PLAYER;
-  for (const [id, n] of Object.entries(faced)) {
-    const must = crease.has(id) ? n + 1 : n;
-    need = Math.max(need, Math.ceil(must / ballsPer(id)));
-  }
-  for (const [id, n] of Object.entries(bowled)) {
-    need = Math.max(need, Math.ceil(n / ballsPer(id)));
-  }
-  if (need % 2 === 1) need += 1;
-  return need <= MAX_OVERS_PER_PLAYER ? need : null;
 }
 
 /**
@@ -1624,132 +1569,6 @@ export const changeOpener = mutation({
   },
 });
 
-/**
- * Switch a teams match between ODI and Test while it is in its first innings:
- * the group picked one and meant the other, or decided to play on. The rules
- * are built the way `matches.create` builds them for that format, keeping the
- * batting mode and last man as they were. A Test's clock starts when innings 1
- * did. ODI overs must be more than the overs already bowled, so a switch never
- * ends the innings. The ball log is untouched. A live match has no stat
- * stamps yet (they are written when it completes), so nothing to restamp.
- */
-export const switchFormat = mutation({
-  args: {
-    token: v.string(),
-    matchId: v.id("matches"),
-    format: matchFormat,
-    /** Innings overs cap. Absent = keep the current cap. */
-    overs: v.optional(v.number()),
-    /** ODI only: overs each player may bat & bowl. Even; common gets half. */
-    oversPerPlayer: v.optional(v.number()),
-    /** Test only. Default 90. */
-    durationMinutes: v.optional(v.number()),
-  },
-  handler: async (ctx, args) => {
-    const { match } = await requireCanScore(ctx, args.token, args.matchId);
-    if (isIndividuals(match)) {
-      throw new Error("Individuals has no format to switch");
-    }
-    if (match.tournamentId) {
-      throw new Error("A series match keeps the series format");
-    }
-    if (match.status !== "live" && match.status !== "scheduled") {
-      throw new Error("Match is over");
-    }
-    const rules = match.ruleSnapshot;
-    if ((rules.format ?? "limited") === args.format) {
-      throw new Error(
-        args.format === "test" ? "This is already a Test" : "This is already an ODI",
-      );
-    }
-    if (
-      args.format === "test" &&
-      !(await orgFeatureOn(ctx, match.orgId, "testMatches"))
-    ) {
-      throw new Error("Test matches are switched off for this community");
-    }
-
-    const all = await ctx.db
-      .query("innings")
-      .withIndex("by_match", (q) => q.eq("matchId", match._id))
-      .collect();
-    const innings = all[0];
-    if (
-      all.length > 1 ||
-      (innings && (innings.inningsNo !== 1 || innings.status !== "in_progress"))
-    ) {
-      throw new Error("The format can only change in the first innings");
-    }
-
-    const overs = args.overs ?? rules.maxOversInnings;
-    const oversBowled = innings
-      ? Math.floor(innings.legalBalls / rules.ballsPerOver)
-      : 0;
-    if (overs <= oversBowled) {
-      throw new Error(
-        `Overs must be more than the ${oversBowled} already bowled`,
-      );
-    }
-
-    // ODI caps must fit what innings 1 has done, or someone is stopped at once.
-    let oversPerPlayer: number | undefined;
-    if (args.format === "limited") {
-      const least = innings
-        ? minOversPerPlayerFor(match, innings, await getBallsOrdered(ctx, innings._id))
-        : MIN_OVERS_PER_PLAYER;
-      if (least === null) {
-        throw new Error("Too much has been played to switch to ODI");
-      }
-      if (args.oversPerPlayer !== undefined && args.oversPerPlayer < least) {
-        throw new Error(
-          `Overs each must be at least ${least} — someone has already gone past fewer`,
-        );
-      }
-      oversPerPlayer = args.oversPerPlayer ?? least;
-    }
-
-    // The Test clock counts from the start of innings 1, so it must leave at
-    // least one 5-minute step to play; otherwise time is up almost at once.
-    const minutes = args.durationMinutes ?? DEFAULT_TEST_MINUTES;
-    if (args.format === "test" && innings) {
-      const playedMs = Date.now() - innings._creationTime;
-      if (minutes * 60000 < playedMs + SWITCH_MIN_LEFT_MS) {
-        throw new Error(
-          `Minutes must leave at least 5 more than the ${Math.floor(playedMs / 60000)} already played`,
-        );
-      }
-    }
-
-    const built = buildRuleSnapshot({
-      format: args.format,
-      overs,
-      oversPerPlayer,
-      battingMode: rules.battingModeDefault,
-      lastBatsmanAlone: rules.lastBatsmanAlone,
-    });
-    const ruleSnapshot =
-      rules.extrasNotes !== undefined
-        ? { ...built, extrasNotes: rules.extrasNotes }
-        : built;
-    const clock =
-      args.format === "test"
-        ? {
-            ...buildMatchClock(minutes),
-            // Not started yet: startInnings starts it.
-            ...(innings ? { startedAt: innings._creationTime } : {}),
-          }
-        : undefined;
-
-    await ctx.db.patch(match._id, { ruleSnapshot, clock });
-
-    if (innings) {
-      const fresh = await ctx.db.get(match._id);
-      if (fresh) await recomputeAndPersist(ctx, fresh, innings);
-    }
-    return { ok: true };
-  },
-});
-
 export const setLastBatsmanAlone = mutation({
   args: {
     token: v.string(),
@@ -2426,22 +2245,6 @@ export const liveState = query({
       canScore,
       ruleSnapshot: rules,
       clock: publicMatchClock(match.clock),
-      /**
-       * Switch format is open (a teams friendly in innings 1): when innings 1
-       * began, for the Test clock, and the least ODI overs-each that fits it
-       * (null: none does). Null otherwise.
-       */
-      formatSwitch:
-        !isIndividuals(match) &&
-        !match.tournamentId &&
-        inningsList.length === 1 &&
-        currentInn?.inningsNo === 1 &&
-        currentInn.status === "in_progress"
-          ? {
-              startedAt: currentInn._creationTime,
-              minOversPerPlayer: minOversPerPlayerFor(match, currentInn, inningsBalls),
-            }
-          : null,
       sideA: await sideInfo("A"),
       sideB: await sideInfo("B"),
       battingFirst: match.battingFirst,

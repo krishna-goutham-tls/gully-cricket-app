@@ -6,8 +6,6 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { CoinToss } from "@/components/match/CoinToss";
 import { SquadSheet } from "@/components/match/SquadSheet";
 import { ConnectionChip } from "@/components/match/ConnectionChip";
-import { FormatTile } from "@/components/match/FormatTile";
-import { SettingRow, Stepper } from "@/components/match/SettingRow";
 import {
   TestClockLine,
   TestClockOverlays,
@@ -19,16 +17,6 @@ import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { buzzBall } from "@/lib/haptics";
 import { formatBg, formatKind } from "@/lib/formatColor";
-import {
-  getLastDurationMinutes,
-  getLastOvers,
-  getLastOversPerPlayer,
-} from "@/lib/session";
-import {
-  DEFAULT_TEST_MINUTES,
-  MAX_TEST_MINUTES,
-  MIN_TEST_MINUTES,
-} from "@/convex/lib/clock";
 import { matchBoardLabel, matchBoardLine } from "@/lib/matchBoard";
 import { useWakeLock } from "@/lib/useWakeLock";
 import { cn, errorMessage } from "@/lib/utils";
@@ -36,7 +24,6 @@ import { useMutation, useQuery } from "convex/react";
 import {
   ArrowLeft,
   ArrowLeftRight,
-  ChevronDown,
   Eye,
   Undo2,
   Users,
@@ -51,7 +38,6 @@ type Sheet =
   | { kind: "wicket" }
   | { kind: "bowler" }
   | { kind: "opener"; slot: "striker" | "non" }
-  | { kind: "format" }
   | { kind: "batsman" }
   | { kind: "retire" }
   | { kind: "squad" }
@@ -181,7 +167,7 @@ export default function ScorePage() {
   const params = useParams();
   const matchId = params.id as Id<"matches">;
   const router = useRouter();
-  const { token, activeOrgId, user, isObserver, features } = useAuth();
+  const { token, activeOrgId, user, isObserver } = useAuth();
   const state = useQuery(
     api.scoring.liveState,
     token ? { token, matchId } : "skip",
@@ -192,7 +178,6 @@ export default function ScorePage() {
   const undoLastBall = useMutation(api.scoring.undoLastBall);
   const setBowler = useMutation(api.scoring.setBowler);
   const changeOpener = useMutation(api.scoring.changeOpener);
-  const switchFormat = useMutation(api.scoring.switchFormat);
   const setNextBatsman = useMutation(api.scoring.setNextBatsman);
   const retireBatsman = useMutation(api.scoring.retireBatsman);
   const tagDrop = useMutation(api.scoring.tagDrop);
@@ -222,12 +207,6 @@ export default function ScorePage() {
   const [retireTarget, setRetireTarget] = useState<string | null>(null);
   const [dropId, setDropId] = useState<string | null>(null);
   const [squadBusyId, setSquadBusyId] = useState<string | null>(null);
-  // Switch format: the format tapped, and the overs or minutes it starts with.
-  const [switchTo, setSwitchTo] = useState<"limited" | "test" | null>(null);
-  const [switchOvers, setSwitchOvers] = useState(0);
-  const [switchMinutes, setSwitchMinutes] = useState(0);
-  // Minutes since innings 1 began, taken when the sheet opens.
-  const [switchPlayedMinutes, setSwitchPlayedMinutes] = useState(0);
   // userId pins the message under the row it came from; null = the guest box.
   const [squadError, setSquadError] = useState<{
     userId: string | null;
@@ -259,13 +238,6 @@ export default function ScorePage() {
   const pool = useQuery(
     api.players.listOrgPlayers,
     token && activeOrgId && sheet?.kind === "squad"
-      ? { token, orgId: activeOrgId }
-      : "skip",
-  );
-  // Same for the community's last settings: only while Switch format is open.
-  const lastSettings = useQuery(
-    api.matches.lastSettings,
-    token && activeOrgId && sheet?.kind === "format"
       ? { token, orgId: activeOrgId }
       : "skip",
   );
@@ -878,67 +850,6 @@ export default function ScorePage() {
   const canChangeOpeners =
     live.lastBalls.length === 0 && !live.needBatsman && !!live.striker;
 
-  // ODI ⇄ Test while innings 1 is on: the group picked one and meant the
-  // other, or decided to play on. A series keeps its format.
-  const currentFormat = isTest ? "test" : "limited";
-  // Null unless a teams friendly is in innings 1 (series keep their format).
-  const formatSwitch = state.formatSwitch;
-  const canSwitchFormat = !!formatSwitch && (isTest || features.testMatches);
-  // ODI caps must fit what innings 1 has done; null = none does.
-  const minOversPerPlayer = formatSwitch?.minOversPerPlayer ?? null;
-  // A Test's clock runs from the start of innings 1, so it needs time left:
-  // the least minutes is the next stepper step above the time played.
-  const minSwitchMinutes = Math.max(
-    MIN_TEST_MINUTES,
-    Math.ceil((switchPlayedMinutes + 5) / 5) * 5,
-  );
-  // ODI overs must stay above what is bowled, so a switch never ends innings 1.
-  const minSwitchOvers =
-    Math.floor(live.legalBalls / state.ruleSnapshot.ballsPerOver) + 1;
-  // Defaults: the community's last match of that format, else this phone.
-  const switchDefaults = (() => {
-    const odi = lastSettings?.odi;
-    const test = lastSettings?.test;
-    const mins = test?.minutes;
-    const opp = odi?.oversPerPlayer;
-    return {
-      odiOvers: Math.max(minSwitchOvers, odi?.overs ?? getLastOvers("limited")),
-      oversPerPlayer: Math.max(
-        minOversPerPlayer ?? 2,
-        opp !== undefined && Number.isInteger(opp) && opp >= 2 && opp <= 20 && opp % 2 === 0
-          ? opp
-          : getLastOversPerPlayer(),
-      ),
-      testOvers: Math.max(minSwitchOvers, test?.overs ?? getLastOvers("test")),
-      testMinutes: Math.min(
-        MAX_TEST_MINUTES,
-        Math.max(
-          minSwitchMinutes,
-          mins !== undefined &&
-            Number.isInteger(mins) &&
-            mins >= MIN_TEST_MINUTES &&
-            mins <= MAX_TEST_MINUTES
-            ? mins
-            : test
-              ? DEFAULT_TEST_MINUTES
-              : getLastDurationMinutes(),
-        ),
-      ),
-    };
-  })();
-  // 0 = not touched yet: show the default, which may still be loading.
-  const shownSwitchOvers = switchOvers || switchDefaults.odiOvers;
-  const shownSwitchMinutes = switchMinutes || switchDefaults.testMinutes;
-  function openSwitchFormat() {
-    setSwitchTo(null);
-    setSwitchOvers(0);
-    setSwitchMinutes(0);
-    setSwitchPlayedMinutes(
-      formatSwitch ? (Date.now() - formatSwitch.startedAt) / 60000 : 0,
-    );
-    setSheet({ kind: "format" });
-  }
-
   const aggBat = state.innings
     .filter((i) => i.battingSide === live.battingSide)
     .reduce((s, i) => s + i.totalRuns, 0);
@@ -1084,19 +995,6 @@ export default function ScorePage() {
           >
             <ArrowLeft className="h-5 w-5" />
           </Link>
-          {canSwitchFormat ? (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={openSwitchFormat}
-              className="-my-1 inline-flex min-h-11 min-w-0 items-center gap-1 rounded-lg px-1 text-[13px] font-medium text-bg/70 active:bg-white/10"
-            >
-              <span className="truncate">
-                Innings 1{isTest ? " of 4" : ""} · {battingName}
-              </span>
-              <ChevronDown aria-hidden className="h-4 w-4 shrink-0" />
-            </button>
-          ) : (
           <p className="min-w-0 truncate px-1 text-[13px] font-medium text-bg/70">
             {ind ? (
               <>
@@ -1113,7 +1011,6 @@ export default function ScorePage() {
               </>
             )}
           </p>
-          )}
           <div className="flex shrink-0 items-center gap-0.5">
             {/* Late arrivals are the norm — squads stay editable mid-match.
                 Labelled, not a bare icon: nobody guessed what it did. */}
@@ -1781,102 +1678,6 @@ export default function ScorePage() {
                   );
                 })()
               : null}
-
-            {activeSheet.kind === "format" ? (
-              <>
-                <p className="text-[15px] font-semibold text-ink">Switch format</p>
-                <div className="mt-4 grid grid-cols-2 gap-2">
-                  {(["limited", "test"] as const).map((f) => (
-                    <FormatTile
-                      key={f}
-                      compact
-                      kind={f === "test" ? "test" : "odi"}
-                      current={f === currentFormat}
-                      selected={f === switchTo}
-                      disabled={
-                        f !== currentFormat &&
-                        (f === "test"
-                          ? minSwitchMinutes > MAX_TEST_MINUTES
-                          : minOversPerPlayer === null)
-                      }
-                      onClick={() => setSwitchTo(f === currentFormat ? null : f)}
-                    />
-                  ))}
-                </div>
-                {switchTo === "test" ? (
-                  <div className="mt-4">
-                    <SettingRow label="Minutes">
-                      <Stepper
-                        value={shownSwitchMinutes}
-                        decLabel="Fewer minutes"
-                        incLabel="More minutes"
-                        onDec={() =>
-                          setSwitchMinutes(
-                            Math.max(minSwitchMinutes, shownSwitchMinutes - 5),
-                          )
-                        }
-                        onInc={() =>
-                          setSwitchMinutes(
-                            Math.min(MAX_TEST_MINUTES, shownSwitchMinutes + 5),
-                          )
-                        }
-                      />
-                    </SettingRow>
-                  </div>
-                ) : switchTo === "limited" ? (
-                  <div className="mt-4">
-                    <SettingRow label="Overs">
-                      <Stepper
-                        value={shownSwitchOvers}
-                        decLabel="Fewer overs"
-                        incLabel="More overs"
-                        onDec={() =>
-                          setSwitchOvers(
-                            Math.max(minSwitchOvers, shownSwitchOvers - 1),
-                          )
-                        }
-                        onInc={() =>
-                          setSwitchOvers(Math.min(200, shownSwitchOvers + 1))
-                        }
-                      />
-                    </SettingRow>
-                  </div>
-                ) : null}
-                <div className="mt-5 grid grid-cols-2 gap-2">
-                  <Button variant="ghost" onClick={() => setSheet(null)}>
-                    Cancel
-                  </Button>
-                  <Button
-                    disabled={!switchTo || busy}
-                    onClick={() =>
-                      tap("switch", async () => {
-                        if (!token || !switchTo) return;
-                        await switchFormat(
-                          switchTo === "test"
-                            ? {
-                                token,
-                                matchId,
-                                format: "test",
-                                overs: switchDefaults.testOvers,
-                                durationMinutes: shownSwitchMinutes,
-                              }
-                            : {
-                                token,
-                                matchId,
-                                format: "limited",
-                                overs: shownSwitchOvers,
-                                oversPerPlayer: switchDefaults.oversPerPlayer,
-                              },
-                        );
-                        setSheet(null);
-                      })
-                    }
-                  >
-                    Switch
-                  </Button>
-                </div>
-              </>
-            ) : null}
 
             {activeSheet.kind === "batsman" ? (
               <>
