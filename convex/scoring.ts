@@ -26,10 +26,15 @@ import {
   winnersOf,
 } from "./lib/individuals";
 import {
+  buildMatchClock,
+  DEFAULT_TEST_MINUTES,
   pauseMatchClock,
   publicMatchClock,
   resumeMatchClock,
 } from "./lib/clock";
+import { buildRuleSnapshot } from "./lib/rules";
+import { orgFeatureOn } from "./lib/features";
+import { matchFormat } from "./schema";
 
 type Side = "A" | "B";
 
@@ -1496,6 +1501,175 @@ export const setBowler = mutation({
   },
 });
 
+/**
+ * Put a different batter at one end before the first ball of an innings: the
+ * openers were picked in a hurry, or someone padded up who wasn't picked.
+ * Picking the player at the other end swaps the two. Undo rebuilds from the
+ * openers, so they change with the crease; with no balls yet there is nothing
+ * in the log to disagree with them.
+ */
+export const changeOpener = mutation({
+  args: {
+    token: v.string(),
+    matchId: v.id("matches"),
+    slot: v.union(v.literal("striker"), v.literal("non")),
+    batsmanId: v.id("users"),
+  },
+  handler: async (ctx, args) => {
+    const { match } = await requireCanScore(ctx, args.token, args.matchId);
+    if (match.status !== "live") throw new Error("Match is not live");
+
+    const live = await ctx.db
+      .query("matchLiveState")
+      .withIndex("by_match", (q) => q.eq("matchId", match._id))
+      .unique();
+    if (!live?.currentInningsId) throw new Error("No active innings");
+    const innings = await ctx.db.get(live.currentInningsId);
+    if (!innings || innings.status !== "in_progress") {
+      throw new Error("Innings not in progress");
+    }
+    // Retire entries count: they are on the log too.
+    if ((await getBallsOrdered(ctx, innings._id)).length > 0) {
+      throw new Error("Batters can only change before the first ball");
+    }
+    if (args.slot === "non" && (isSolo(match) || !innings.openerNonStrikerId)) {
+      throw new Error("One batter at a time — there is no non-striker");
+    }
+    const batting = sidePlayers(match, innings.battingSide).map(String);
+    if (!batting.includes(String(args.batsmanId))) {
+      throw new Error("Batter must be in the batting team");
+    }
+    // A common player holding the ball cannot also bat.
+    if (
+      innings.currentBowlerId &&
+      String(innings.currentBowlerId) === String(args.batsmanId)
+    ) {
+      throw new Error("This player is bowling");
+    }
+
+    let strikerId = innings.openerStrikerId;
+    let nonStrikerId = innings.openerNonStrikerId;
+    const picked = String(args.batsmanId);
+    if (args.slot === "striker") {
+      if (nonStrikerId && String(nonStrikerId) === picked) {
+        nonStrikerId = strikerId;
+      }
+      strikerId = args.batsmanId;
+    } else {
+      if (String(strikerId) === picked && nonStrikerId) strikerId = nonStrikerId;
+      nonStrikerId = args.batsmanId;
+    }
+
+    await ctx.db.patch(innings._id, {
+      openerStrikerId: strikerId,
+      openerNonStrikerId: nonStrikerId,
+      currentStrikerId: strikerId,
+      currentNonStrikerId: nonStrikerId,
+    });
+
+    const fresh = await ctx.db.get(innings._id);
+    if (fresh) await recomputeAndPersist(ctx, match, fresh);
+
+    return { ok: true };
+  },
+});
+
+/**
+ * Switch a teams match between ODI and Test while it is in its first innings:
+ * the group picked one and meant the other, or decided to play on. The rules
+ * are built the way `matches.create` builds them for that format, keeping the
+ * batting mode and last man as they were. A Test's clock starts when innings 1
+ * did. ODI overs must be more than the overs already bowled, so a switch never
+ * ends the innings. The ball log is untouched. A live match has no stat
+ * stamps yet (they are written when it completes), so nothing to restamp.
+ */
+export const switchFormat = mutation({
+  args: {
+    token: v.string(),
+    matchId: v.id("matches"),
+    format: matchFormat,
+    /** Innings overs cap. Absent = keep the current cap. */
+    overs: v.optional(v.number()),
+    /** ODI only: overs each player may bat & bowl. Even; common gets half. */
+    oversPerPlayer: v.optional(v.number()),
+    /** Test only. Default 90. */
+    durationMinutes: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const { match } = await requireCanScore(ctx, args.token, args.matchId);
+    if (isIndividuals(match)) {
+      throw new Error("Individuals has no format to switch");
+    }
+    if (match.tournamentId) {
+      throw new Error("A series match keeps the series format");
+    }
+    if (match.status !== "live" && match.status !== "scheduled") {
+      throw new Error("Match is over");
+    }
+    const rules = match.ruleSnapshot;
+    if ((rules.format ?? "limited") === args.format) {
+      throw new Error(
+        args.format === "test" ? "This is already a Test" : "This is already an ODI",
+      );
+    }
+    if (
+      args.format === "test" &&
+      !(await orgFeatureOn(ctx, match.orgId, "testMatches"))
+    ) {
+      throw new Error("Test matches are switched off for this community");
+    }
+
+    const all = await ctx.db
+      .query("innings")
+      .withIndex("by_match", (q) => q.eq("matchId", match._id))
+      .collect();
+    const innings = all[0];
+    if (
+      all.length > 1 ||
+      (innings && (innings.inningsNo !== 1 || innings.status !== "in_progress"))
+    ) {
+      throw new Error("The format can only change in the first innings");
+    }
+
+    const overs = args.overs ?? rules.maxOversInnings;
+    const oversBowled = innings
+      ? Math.floor(innings.legalBalls / rules.ballsPerOver)
+      : 0;
+    if (overs <= oversBowled) {
+      throw new Error(
+        `Overs must be more than the ${oversBowled} already bowled`,
+      );
+    }
+    const built = buildRuleSnapshot({
+      format: args.format,
+      overs,
+      oversPerPlayer: args.format === "limited" ? args.oversPerPlayer : undefined,
+      battingMode: rules.battingModeDefault,
+      lastBatsmanAlone: rules.lastBatsmanAlone,
+    });
+    const ruleSnapshot =
+      rules.extrasNotes !== undefined
+        ? { ...built, extrasNotes: rules.extrasNotes }
+        : built;
+    const clock =
+      args.format === "test"
+        ? {
+            ...buildMatchClock(args.durationMinutes ?? DEFAULT_TEST_MINUTES),
+            // Not started yet: startInnings starts it.
+            ...(innings ? { startedAt: innings._creationTime } : {}),
+          }
+        : undefined;
+
+    await ctx.db.patch(match._id, { ruleSnapshot, clock });
+
+    if (innings) {
+      const fresh = await ctx.db.get(match._id);
+      if (fresh) await recomputeAndPersist(ctx, fresh, innings);
+    }
+    return { ok: true };
+  },
+});
+
 export const setLastBatsmanAlone = mutation({
   args: {
     token: v.string(),
@@ -2172,6 +2346,8 @@ export const liveState = query({
       canScore,
       ruleSnapshot: rules,
       clock: publicMatchClock(match.clock),
+      /** A series match keeps the series format: no Switch format. */
+      inSeries: match.tournamentId !== undefined,
       sideA: await sideInfo("A"),
       sideB: await sideInfo("B"),
       battingFirst: match.battingFirst,

@@ -202,6 +202,83 @@ export const listPage = query({
 });
 
 /**
+ * The community's last settings for each format, from its last friendly of
+ * that format (a series match has its own rules, an abandoned one may be a
+ * mistake). New match shows them on its format tiles and starts from them;
+ * Switch format on the pad starts from them too, so every phone starts the
+ * same. Null for a format the community has not played in its last
+ * `MAX_LIST` matches: the phone's own values cover that.
+ * Read cost: one indexed read of up to `MAX_LIST` match docs, nothing else.
+ */
+export const lastSettings = query({
+  args: {
+    token: v.optional(v.string()),
+    orgId: v.id("orgs"),
+  },
+  handler: async (ctx, args) => {
+    try {
+      await requireOrgViewer(ctx, args.token, args.orgId);
+    } catch {
+      return null;
+    }
+    const friendlies = (
+      await ctx.db
+        .query("matches")
+        .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
+        .order("desc")
+        .take(MAX_LIST)
+    ).filter((m) => m.status !== "abandoned" && !m.tournamentId);
+
+    const teamsOf = (format: "limited" | "test") =>
+      friendlies.find(
+        (m) => !isIndividuals(m) && (m.ruleSnapshot.format ?? "limited") === format,
+      );
+    const odi = teamsOf("limited");
+    const test = teamsOf("test");
+    const ind = friendlies.find((m) => isIndividuals(m));
+
+    const common = (m: Doc<"matches">) => ({
+      matchId: m._id,
+      createdAt: m.createdAt,
+      overs: m.ruleSnapshot.maxOversInnings,
+      battingMode: m.ruleSnapshot.battingModeDefault,
+      lastBatsmanAlone: m.ruleSnapshot.lastBatsmanAlone,
+    });
+    return {
+      odi: odi
+        ? {
+            ...common(odi),
+            // Absent on matches from before the knob existed.
+            oversPerPlayer:
+              odi.ruleSnapshot.maxBallsPerBatsman !== undefined
+                ? odi.ruleSnapshot.maxBallsPerBatsman / odi.ruleSnapshot.ballsPerOver
+                : undefined,
+          }
+        : null,
+      test: test
+        ? {
+            ...common(test),
+            minutes: test.clock
+              ? Math.round(test.clock.durationMs / 60000)
+              : undefined,
+          }
+        : null,
+      individuals: ind
+        ? {
+            matchId: ind._id,
+            createdAt: ind.createdAt,
+            /** Absent = Unlimited. */
+            oversEach:
+              ind.ruleSnapshot.maxBallsPerBatsman !== undefined
+                ? ind.ruleSnapshot.maxBallsPerBatsman / ind.ruleSnapshot.ballsPerOver
+                : undefined,
+          }
+        : null,
+    };
+  },
+});
+
+/**
  * Individuals only: how many players and overs each (absent = Unlimited).
  * Null for a teams match, so screens can branch on it.
  */
