@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
+import { formatBg, formatKind } from "@/lib/formatColor";
 import { matchBoardLabel, matchBoardLine } from "@/lib/matchBoard";
 import { publicMatchUrl } from "@/lib/share";
 import { cn } from "@/lib/utils";
@@ -111,7 +112,12 @@ export default function WatchPage() {
       matchId={matchId}
     >
     <div className="min-h-dvh bg-bg">
-      <header className="bg-ink px-4 pb-6 pt-[calc(var(--safe-top)+1rem)] text-bg">
+      <header
+        className={cn(
+          "px-4 pb-6 pt-[calc(var(--safe-top)+1rem)] text-bg",
+          formatBg(formatKind({ format: state.ruleSnapshot.format, individuals: ind })),
+        )}
+      >
         <div className="flex items-center justify-between gap-2">
           <Link
             href="/home"
