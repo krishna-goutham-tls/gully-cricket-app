@@ -2435,7 +2435,11 @@ export const compare = query({
           .query("orgMembers")
           .withIndex("by_org_user", (q) => q.eq("orgId", o).eq("userId", id))
           .unique();
-        if (row) return true;
+        // Past players keep their history; a pending or rejected request
+        // never made them part of the community.
+        if (row && row.status !== "pending" && row.status !== "rejected") {
+          return true;
+        }
       }
       return false;
     };

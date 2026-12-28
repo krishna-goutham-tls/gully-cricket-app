@@ -407,13 +407,14 @@ describe("a switch never stops play at once", () => {
     await expect(
       t.mutation(api.scoring.switchFormat, { token, matchId, format: "test", durationMinutes: 60 }),
     ).rejects.toThrow(/more than the 70 already played/);
+    // 75 leaves only 4 minutes — under one 5-minute step.
     await expect(
-      t.mutation(api.scoring.switchFormat, { token, matchId, format: "test", durationMinutes: 70 }),
+      t.mutation(api.scoring.switchFormat, { token, matchId, format: "test", durationMinutes: 75 }),
     ).rejects.toThrow(/already played/);
 
-    await t.mutation(api.scoring.switchFormat, { token, matchId, format: "test", overs: 100, durationMinutes: 75 });
+    await t.mutation(api.scoring.switchFormat, { token, matchId, format: "test", overs: 100, durationMinutes: 80 });
     const match = await t.run((ctx) => ctx.db.get(matchId));
-    expect(match!.clock!.durationMs).toBe(75 * 60000);
+    expect(match!.clock!.durationMs).toBe(80 * 60000);
     expect(match!.clock!.startedAt).toBe(inn[0]._creationTime);
   });
 

@@ -890,7 +890,7 @@ export default function ScorePage() {
   // the least minutes is the next stepper step above the time played.
   const minSwitchMinutes = Math.max(
     MIN_TEST_MINUTES,
-    (Math.floor(switchPlayedMinutes / 5) + 1) * 5,
+    Math.ceil((switchPlayedMinutes + 5) / 5) * 5,
   );
   // ODI overs must stay above what is bowled, so a switch never ends innings 1.
   const minSwitchOvers =
@@ -1231,7 +1231,6 @@ export default function ScorePage() {
             oneBatter ? "grid-cols-2" : "grid-cols-3",
           )}
         >
-          {/* Gold fill marks who is facing — readable at a glance mid-over */}
           {/* Gold ring and label mark who is facing; the fill stays neutral so
               it reads the same on every format colour. */}
           <div className="flex flex-col rounded-2xl bg-white/[0.05] px-2 py-2 ring-1 ring-accent/60">

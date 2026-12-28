@@ -217,6 +217,8 @@ function battingQuota(
 /** ODI overs each, as New match allows it: even, 2 to 20. */
 const MIN_OVERS_PER_PLAYER = 2;
 const MAX_OVERS_PER_PLAYER = 20;
+/** A switch to Test leaves at least one stepper step (5 min) on the clock. */
+const SWITCH_MIN_LEFT_MS = 5 * 60000;
 
 /**
  * The least ODI overs-each that fits what an innings has already done, using
@@ -1706,14 +1708,14 @@ export const switchFormat = mutation({
       oversPerPlayer = args.oversPerPlayer ?? least;
     }
 
-    // The Test clock counts from the start of innings 1, so it must have time
-    // left; otherwise time is up the moment it starts.
+    // The Test clock counts from the start of innings 1, so it must leave at
+    // least one 5-minute step to play; otherwise time is up almost at once.
     const minutes = args.durationMinutes ?? DEFAULT_TEST_MINUTES;
     if (args.format === "test" && innings) {
       const playedMs = Date.now() - innings._creationTime;
-      if (minutes * 60000 <= playedMs) {
+      if (minutes * 60000 < playedMs + SWITCH_MIN_LEFT_MS) {
         throw new Error(
-          `Minutes must be more than the ${Math.floor(playedMs / 60000)} already played`,
+          `Minutes must leave at least 5 more than the ${Math.floor(playedMs / 60000)} already played`,
         );
       }
     }

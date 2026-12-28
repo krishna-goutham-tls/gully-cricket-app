@@ -244,6 +244,21 @@ describe("stats.compare", () => {
       } as never),
     );
     expect(await ask(sandbox, late.userId)).not.toBeNull();
+
+    // A pending or rejected join request is not membership.
+    for (const status of ["pending", "rejected"] as const) {
+      const asked = await person(t, status === "pending" ? "Gita" : "Hari");
+      await t.run((ctx) =>
+        ctx.db.insert("orgMembers", {
+          orgId,
+          userId: asked.userId,
+          roles: ["player"],
+          status,
+          requestedAt: Date.now(),
+        } as never),
+      );
+      expect(await ask(orgId, asked.userId)).toBeNull();
+    }
   });
 
   test("a player against themselves is nothing", async () => {

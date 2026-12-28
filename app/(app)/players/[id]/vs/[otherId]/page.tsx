@@ -62,12 +62,16 @@ function Avatar({ name }: { name: string }) {
   );
 }
 
+/** Met = any counted ball or any dismissal: junior balls are left out of
+ * `balls`, but a wicket off one still counts. */
+const met = (d: { balls: number; outs: number }) => d.balls > 0 || d.outs > 0;
+
 /** The verdict and the tug bar: who is ahead, before a number is read. */
 function Verdict({ data }: { data: Compare }) {
   const v = data.verdict;
   const [nameA, nameB] = shortNames(data.a, data.b);
   const share = Math.min(1 - TUG_MIN_SHARE, Math.max(TUG_MIN_SHARE, v.shareA));
-  const neverMet = data.aBats.balls === 0 && data.bBats.balls === 0;
+  const neverMet = !met(data.aBats) && !met(data.bBats);
   // Each name moves to a new line whole; it only breaks inside if it cannot
   // fit a line on its own.
   const name = "inline-block max-w-full [overflow-wrap:anywhere]";
@@ -357,6 +361,7 @@ export default function ComparePage() {
 
   const { a, b } = data;
   const [nameA, nameB] = shortNames(a, b);
+  const neverMet = !met(data.aBats) && !met(data.bBats);
   return (
     <div className="bg-bg pb-4">
       <header className="bg-ink px-5 pb-5 pt-[calc(var(--safe-top)+0.5rem)] text-bg">
@@ -425,16 +430,16 @@ export default function ComparePage() {
         )}
       >
         {/* Only the directions that happened; never met says so in the header. */}
-        {data.aBats.balls > 0 || data.bBats.balls > 0 ? (
+        {!neverMet ? (
           <section>
             <p className="px-1 pb-2 text-[11px] font-semibold uppercase tracking-wide text-faint">
               Head to head
             </p>
             <div className="divide-y divide-line rounded-2xl border border-line bg-surface shadow-card">
-              {data.aBats.balls > 0 ? (
+              {met(data.aBats) ? (
                 <DuelRow name={nameA} duel={data.aBats} />
               ) : null}
-              {data.bBats.balls > 0 ? (
+              {met(data.bBats) ? (
                 <DuelRow name={nameB} duel={data.bBats} />
               ) : null}
             </div>
