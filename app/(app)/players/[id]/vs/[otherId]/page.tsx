@@ -22,12 +22,6 @@ type Compare = NonNullable<FunctionReturnType<typeof api.stats.compare>>;
 type Side = Compare["a"];
 
 /**
- * Past this many outs the dots stop being countable at a glance, so one dot
- * and the count stand in for them.
- */
-const OUT_DOTS_MAX = 10;
-
-/**
  * The tug bar never lets one side vanish: a 100–0 split would read as a
  * full bar with nobody on the other end.
  */
@@ -59,6 +53,29 @@ function Avatar({ name }: { name: string }) {
     <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-white/10 text-xl font-semibold text-bg">
       {initials(name)}
     </span>
+  );
+}
+
+/** One side of the header: tap the player to put someone else there. */
+function PlayerPick({ name, onClick }: { name: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={`Change ${name}`}
+      className="flex min-w-0 flex-col items-center gap-2 rounded-2xl pb-1 pt-1 active:bg-white/10"
+    >
+      <Avatar name={name} />
+      <span className="flex min-w-0 max-w-full items-start gap-0.5">
+        <TruncText
+          lines={2}
+          className="text-center text-[15px] font-semibold text-bg"
+        >
+          {name}
+        </TruncText>
+        <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-bg/70" />
+      </span>
+    </button>
   );
 }
 
@@ -133,7 +150,7 @@ function Verdict({ data }: { data: Compare }) {
   );
 }
 
-/** One direction: a batter's runs off the other, the balls, and the outs as dots. */
+/** One direction: a batter's runs off the other, the balls, and how many times out. */
 function DuelRow({
   name,
   duel,
@@ -154,22 +171,12 @@ function DuelRow({
           </span>
         </p>
       </div>
-      {duel.outs > 0 ? (
-        <div
-          className="flex shrink-0 items-center gap-1"
-          aria-label={`${duel.outs} out`}
-        >
-          {duel.outs > OUT_DOTS_MAX ? (
-            <span className="flex items-center gap-1 text-[13px] font-semibold tabular text-ink">
-              <span className="h-2.5 w-2.5 rounded-full bg-ink" />×{duel.outs}
-            </span>
-          ) : (
-            Array.from({ length: duel.outs }, (_, i) => (
-              <span key={i} className="h-2.5 w-2.5 rounded-full bg-ink" />
-            ))
-          )}
-        </div>
-      ) : null}
+      <p className="shrink-0 text-right tabular">
+        <span className="text-xl font-semibold text-ink">{duel.outs}</span>
+        <span className="ml-1 text-[13px] font-semibold text-muted">
+          {duel.outs === 1 ? "out" : "outs"}
+        </span>
+      </p>
     </div>
   );
 }
@@ -289,7 +296,7 @@ export default function ComparePage() {
   const userId = params.id as Id<"users">;
   const otherId = params.otherId as Id<"users">;
   const { token, activeOrgId, features, featuresLive } = useAuth();
-  const [picking, setPicking] = useState(false);
+  const [picking, setPicking] = useState<"a" | "b" | null>(null);
 
   // Off for the community: back to the profile, which has no VS button then.
   const off = featuresLive && !features.compare;
@@ -316,19 +323,24 @@ export default function ComparePage() {
         }
       : "skip",
   );
-  // A new season or opponent keeps the last numbers on screen, dimmed, until
-  // the new ones land, as the profile does. Keyed by player.
-  const kept = useRef<{ userId: string; data: typeof fresh }>();
-  if (fresh !== undefined) kept.current = { userId, data: fresh };
+  // A new season or a changed side keeps the last numbers on screen, dimmed,
+  // until the new ones land, as the profile does. Kept while one of the two
+  // players stays, so a link to a fresh pair starts clean.
+  const kept = useRef<{ userId: string; otherId: string; data: typeof fresh }>();
+  if (fresh !== undefined) kept.current = { userId, otherId, data: fresh };
   const data =
     fresh !== undefined
       ? fresh
-      : kept.current?.userId === userId
+      : kept.current?.userId === userId || kept.current?.otherId === otherId
         ? kept.current.data
         : undefined;
   const switching = fresh === undefined && data !== undefined;
 
-  const go = (other: Id<"users">, scope: Scope | null) => {
+  const go = (
+    left: Id<"users">,
+    right: Id<"users">,
+    scope: Scope | null,
+  ) => {
     const season =
       scope === null
         ? selectedSeason?._id
@@ -336,7 +348,7 @@ export default function ComparePage() {
           ? undefined
           : scope.seasonId;
     router.replace(
-      `/players/${userId}/vs/${other}${season ? `?season=${season}` : ""}`,
+      `/players/${left}/vs/${right}${season ? `?season=${season}` : ""}`,
     );
   };
 
@@ -380,7 +392,7 @@ export default function ComparePage() {
                 <SeasonScopeMenu
                   seasons={seasons}
                   selected={selectedSeason}
-                  onSelect={(next) => go(otherId, next)}
+                  onSelect={(next) => go(userId, otherId, next)}
                   tone="dark"
                 />
               </div>
@@ -388,35 +400,17 @@ export default function ComparePage() {
           </div>
 
           <div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-start gap-3">
-            <div className="flex min-w-0 flex-col items-center gap-2 pt-1">
-              <Avatar name={a.displayName} />
-              <TruncText
-                lines={2}
-                className="text-center text-[15px] font-semibold text-bg"
-              >
-                {a.displayName}
-              </TruncText>
-            </div>
+            <PlayerPick
+              name={a.displayName}
+              onClick={() => setPicking("a")}
+            />
             <span className="pt-4 text-xl font-semibold tracking-tight text-accent">
               VS
             </span>
-            <button
-              type="button"
-              onClick={() => setPicking(true)}
-              aria-label={`Change ${b.displayName}`}
-              className="flex min-w-0 flex-col items-center gap-2 rounded-2xl pb-1 pt-1 active:bg-white/10"
-            >
-              <Avatar name={b.displayName} />
-              <span className="flex min-w-0 max-w-full items-start gap-0.5">
-                <TruncText
-                  lines={2}
-                  className="text-center text-[15px] font-semibold text-bg"
-                >
-                  {b.displayName}
-                </TruncText>
-                <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-bg/70" />
-              </span>
-            </button>
+            <PlayerPick
+              name={b.displayName}
+              onClick={() => setPicking("b")}
+            />
           </div>
 
           <Verdict data={data} />
@@ -456,13 +450,18 @@ export default function ComparePage() {
 
       {picking ? (
         <ComparePicker
-          playerId={userId}
-          selectedId={otherId}
-          met={data.met}
-          onClose={() => setPicking(false)}
+          // The list leaves out the other side, so a player never meets themself.
+          playerId={picking === "a" ? otherId : userId}
+          selectedId={picking === "a" ? userId : otherId}
+          // Who the left player met most comes first; for the left side there
+          // is no such list for the right player, so it is A to Z.
+          met={picking === "b" ? data.met : []}
+          onClose={() => setPicking(null)}
           onPick={(id) => {
-            setPicking(false);
-            if (String(id) !== String(otherId)) go(id, null);
+            const side = picking;
+            setPicking(null);
+            if (side === "a" && String(id) !== String(userId)) go(id, otherId, null);
+            if (side === "b" && String(id) !== String(otherId)) go(userId, id, null);
           }}
         />
       ) : null}

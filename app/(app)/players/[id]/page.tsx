@@ -32,7 +32,7 @@ import type { PlayerTag } from "@/lib/playerLabel";
 import { computeSeasonTrophies, computeTrophies, type Trophy } from "@/lib/trophies";
 import { cn, errorMessage } from "@/lib/utils";
 import { useMutation, useQuery } from "convex/react";
-import { ArrowLeft, ChevronDown, Settings, Sparkles } from "lucide-react";
+import { ArrowLeft, ChevronDown, Flame, Settings } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useRef, useState } from "react";
@@ -702,22 +702,12 @@ export default function PlayerDetailPage() {
               </button>
             )}
             <div className="-mr-2 flex items-center gap-1">
-              {features.compare ? (
-                <button
-                  type="button"
-                  aria-label="Compare with another player"
-                  onClick={() => setVsOpen(true)}
-                  className="flex h-11 w-11 items-center justify-center rounded-xl text-[13px] font-semibold text-bg/70 active:bg-white/10"
-                >
-                  VS
-                </button>
-              ) : null}
               <Link
                 href={`/hero?playerId=${stats.userId}`}
                 aria-label="Hero — one day's flex"
                 className="flex h-11 w-11 items-center justify-center rounded-xl text-bg/70 active:bg-white/10"
               >
-                <Sparkles className="h-5 w-5" />
+                <Flame className="h-5 w-5" />
               </Link>
               <ShareButton
                 data={shareData}
@@ -752,6 +742,17 @@ export default function PlayerDetailPage() {
                 <PlayerTagList tags={stats.playerTags} tone="dark" />
               </div>
             </div>
+            {/* Beside the name, so it reads as "put this player against someone". */}
+            {features.compare ? (
+              <button
+                type="button"
+                aria-label="Compare with another player"
+                onClick={() => setVsOpen(true)}
+                className="flex min-h-11 shrink-0 items-center rounded-xl border border-white/25 bg-white/10 px-4 text-[15px] font-semibold tracking-tight text-bg transition active:scale-[0.98] active:bg-white/20"
+              >
+                VS
+              </button>
+            ) : null}
           </div>
 
           {(seasons && seasons.length > 0) || showFormats || format !== "all" ? (
