@@ -185,9 +185,10 @@ so the live bundle talks to `dusty-jellyfish-63`. Do not set
 
 - **The ball log is append-only.** Everything replays from it; undo depends on
   it. A fix that rewrites history is the wrong fix.
-- **Nothing gets added to the score pad**, except Catch Drop (CD), which
-  Krishna explicitly put there. New inputs otherwise go to post-match
-  surfaces, never mid-over.
+- **Nothing gets added to the score pad**, except Catch Drop (CD) and the
+  Change buttons under the batters before the first ball, both of which
+  Krishna asked for. New inputs otherwise go to post-match surfaces, never
+  mid-over.
 - **`recomputeAndPersist` (`convex/scoring.ts`) changes with extreme care.**
 - **Prod stays not browser-verified.** Agents log in only on Convex dev, with the
   test accounts below. Name what Krishna should eyeball on prod. Never claim a UI
