@@ -24,6 +24,7 @@ import {
   type MilestoneKind,
 } from "./lib/milestones";
 import { homeGroundOf } from "./lib/grounds";
+import { compareVerdict } from "./lib/compare";
 import {
   emptyImpactTotals,
   impactBaseline,
@@ -2391,6 +2392,160 @@ export const playerStats = query({
       return null;
     }
     return playerStatsFor(ctx, args);
+  },
+});
+
+/**
+ * Two players head to head and side by side, for the compare screen.
+ *
+ * Read cost: both players' own `playerMatchStats` rows and A's own
+ * `playerMatchups` rows in the window (by_org_user_date each), the two user
+ * docs, one `orgMembers` row each (by_org_user; a sandbox also checks its
+ * real community for a player missing from its copy), the org (and its
+ * parent, for a sandbox) and the season. No community-wide read and no match
+ * docs, so it stays the size of two careers.
+ */
+export const compare = query({
+  args: {
+    token: v.optional(v.string()),
+    orgId: v.id("orgs"),
+    userId: v.id("users"),
+    otherId: v.id("users"),
+    /** Omit for all time. */
+    seasonId: v.optional(v.id("seasons")),
+  },
+  handler: async (ctx, { token, orgId, userId, otherId, seasonId }) => {
+    try {
+      await requireOrgViewer(ctx, token, orgId);
+    } catch {
+      return null;
+    }
+    if (String(userId) === String(otherId)) return null;
+    if (!(await orgFeatureOn(ctx, orgId, "compare"))) return null;
+    const [a, b] = await Promise.all([ctx.db.get(userId), ctx.db.get(otherId)]);
+    if (!a || !b) return null;
+    // Only players of this community, so a stray id cannot read anyone's name.
+    // A sandbox copies its community's members; a player added to the real
+    // community since still counts.
+    const org = await ctx.db.get(orgId);
+    const inCommunity = async (id: Id<"users">) => {
+      for (const o of [orgId, org?.isSandbox ? org.sandboxForOrgId : undefined]) {
+        if (!o) continue;
+        const row = await ctx.db
+          .query("orgMembers")
+          .withIndex("by_org_user", (q) => q.eq("orgId", o).eq("userId", id))
+          .unique();
+        // Past players keep their history; a pending or rejected request
+        // never made them part of the community.
+        if (row && row.status !== "pending" && row.status !== "rejected") {
+          return true;
+        }
+      }
+      return false;
+    };
+    const [aIn, bIn] = await Promise.all([inCommunity(userId), inCommunity(otherId)]);
+    if (!aIn || !bIn) return null;
+
+    let window: Window = {};
+    if (seasonId) {
+      const w = await seasonWindow(ctx, orgId, seasonId);
+      if (!w) return null;
+      window = w;
+    }
+    const [lo, hi] = dateBounds(window);
+    const ownRows = (id: Id<"users">) =>
+      ctx.db
+        .query("playerMatchStats")
+        .withIndex("by_org_user_date", (q) =>
+          q.eq("orgId", orgId).eq("userId", id).gte("date", lo).lt("date", hi),
+        )
+        .collect();
+    const [rowsA, rowsB, matchups] = await Promise.all([
+      ownRows(userId),
+      ownRows(otherId),
+      ctx.db
+        .query("playerMatchups")
+        .withIndex("by_org_user_date", (q) =>
+          q.eq("orgId", orgId).eq("userId", userId).gte("date", lo).lt("date", hi),
+        )
+        .collect(),
+    ]);
+
+    // The fold is per player, so two players' rows sum exactly as they do
+    // inside the whole board.
+    const snap = aggregateStamps(
+      { matches: [], players: [...rowsA, ...rowsB] },
+      window,
+    );
+    const side = (id: Id<"users">, rows: Doc<"playerMatchStats">[]) => {
+      const key = String(id);
+      const bat = snap.batting.get(key);
+      const bowl = snap.bowling.get(key);
+      return {
+        // The profile's own count: named, or batted or bowled without being named.
+        matches: rows.filter(
+          (r) => inWindow(r, window) && (r.named || r.bat || r.bowl),
+        ).length,
+        // A rate with nothing under it is null, not 0, so the screen shows
+        // "–" and never calls an invented number the better one. Never out
+        // means no batting average, not runs as the average.
+        batting: bat
+          ? {
+              runs: bat.runs,
+              average: bat.dismissals > 0 ? bat.runs / bat.dismissals : null,
+              strikeRate:
+                bat.balls > 0 ? (bat.runs / bat.balls) * 100 : null,
+            }
+          : null,
+        bowling: bowl
+          ? {
+              wickets: bowl.wickets,
+              economy:
+                bowl.countedBalls > 0
+                  ? bowl.countedRuns / (bowl.countedBalls / 6)
+                  : null,
+            }
+          : null,
+        catches: snap.catches.get(key) ?? 0,
+        drops: snap.drops.get(key) ?? 0,
+      };
+    };
+
+    // A's head-to-head rows are both directions: byBowler is A batting
+    // against each bowler, byBatter is each batter against A's bowling — the
+    // profile's vsBowlers and vsBatters. A junior's balls carry no runs, so
+    // they stay out of the balls here as they do for the nemesis read.
+    const otherKey = String(otherId);
+    const aBats = { runs: 0, balls: 0, outs: 0 };
+    const bBats = { runs: 0, balls: 0, outs: 0 };
+    const met = new Map<string, number>();
+    for (const r of matchups) {
+      if (!inWindow(r, window)) continue;
+      for (const [rows, into] of [
+        [r.byBowler, aBats],
+        [r.byBatter, bBats],
+      ] as const) {
+        for (const s of rows) {
+          const balls = s.balls - (s.juniorBalls ?? 0);
+          const k = String(s.userId);
+          met.set(k, (met.get(k) ?? 0) + s.balls);
+          if (k !== otherKey) continue;
+          into.runs += s.runs;
+          into.balls += balls;
+          into.outs += s.outs;
+        }
+      }
+    }
+
+    return {
+      a: { userId, displayName: a.displayName, ...side(userId, rowsA) },
+      b: { userId: otherId, displayName: b.displayName, ...side(otherId, rowsB) },
+      aBats,
+      bBats,
+      verdict: compareVerdict(aBats, bBats),
+      /** Balls A has met each opponent, both ways — the picker's order. */
+      met: Array.from(met, ([id, balls]) => ({ userId: id, balls })),
+    };
   },
 });
 

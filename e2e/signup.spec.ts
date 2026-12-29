@@ -143,7 +143,7 @@ test("Records has a Community tab with the card, all time; other tabs do not sho
   const card = page.getByTestId("community-card");
   await expect(page.getByRole("button", { name: "Honours" })).toBeVisible();
   await expect(card).toHaveCount(0);
-  await page.getByRole("button", { name: "Community" }).click();
+  await page.getByRole("button", { name: "Community", exact: true }).click();
   await expect(card.getByText(`${ORG_A} in numbers`)).toBeVisible();
   for (const label of ["Matches", "Runs", "Wickets", "Sixes", "Fours", "Catches", "Players"]) {
     await expect(card.getByText(label, { exact: true })).toBeVisible();

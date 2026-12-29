@@ -38,6 +38,8 @@ export const FEATURE_DEFAULTS = {
    * matches and their stats stay.
    */
   individuals: true,
+  /** The VS button on a profile: two players head to head and side by side. */
+  compare: true,
 } as const;
 
 export type FeatureKey = keyof typeof FEATURE_DEFAULTS;

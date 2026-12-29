@@ -1496,6 +1496,79 @@ export const setBowler = mutation({
   },
 });
 
+/**
+ * Put a different batter at one end before the first ball of an innings: the
+ * openers were picked in a hurry, or someone padded up who wasn't picked.
+ * Picking the player at the other end swaps the two. Undo rebuilds from the
+ * openers, so they change with the crease; with no balls yet there is nothing
+ * in the log to disagree with them.
+ */
+export const changeOpener = mutation({
+  args: {
+    token: v.string(),
+    matchId: v.id("matches"),
+    slot: v.union(v.literal("striker"), v.literal("non")),
+    batsmanId: v.id("users"),
+  },
+  handler: async (ctx, args) => {
+    const { match } = await requireCanScore(ctx, args.token, args.matchId);
+    if (match.status !== "live") throw new Error("Match is not live");
+
+    const live = await ctx.db
+      .query("matchLiveState")
+      .withIndex("by_match", (q) => q.eq("matchId", match._id))
+      .unique();
+    if (!live?.currentInningsId) throw new Error("No active innings");
+    const innings = await ctx.db.get(live.currentInningsId);
+    if (!innings || innings.status !== "in_progress") {
+      throw new Error("Innings not in progress");
+    }
+    // Retire entries count: they are on the log too.
+    if ((await getBallsOrdered(ctx, innings._id)).length > 0) {
+      throw new Error("Batters can only change before the first ball");
+    }
+    if (args.slot === "non" && (isSolo(match) || !innings.openerNonStrikerId)) {
+      throw new Error("One batter at a time — there is no non-striker");
+    }
+    const batting = sidePlayers(match, innings.battingSide).map(String);
+    if (!batting.includes(String(args.batsmanId))) {
+      throw new Error("Batter must be in the batting team");
+    }
+    // A common player holding the ball cannot also bat.
+    if (
+      innings.currentBowlerId &&
+      String(innings.currentBowlerId) === String(args.batsmanId)
+    ) {
+      throw new Error("This player is bowling");
+    }
+
+    let strikerId = innings.openerStrikerId;
+    let nonStrikerId = innings.openerNonStrikerId;
+    const picked = String(args.batsmanId);
+    if (args.slot === "striker") {
+      if (nonStrikerId && String(nonStrikerId) === picked) {
+        nonStrikerId = strikerId;
+      }
+      strikerId = args.batsmanId;
+    } else {
+      if (String(strikerId) === picked && nonStrikerId) strikerId = nonStrikerId;
+      nonStrikerId = args.batsmanId;
+    }
+
+    await ctx.db.patch(innings._id, {
+      openerStrikerId: strikerId,
+      openerNonStrikerId: nonStrikerId,
+      currentStrikerId: strikerId,
+      currentNonStrikerId: nonStrikerId,
+    });
+
+    const fresh = await ctx.db.get(innings._id);
+    if (fresh) await recomputeAndPersist(ctx, match, fresh);
+
+    return { ok: true };
+  },
+});
+
 export const setLastBatsmanAlone = mutation({
   args: {
     token: v.string(),

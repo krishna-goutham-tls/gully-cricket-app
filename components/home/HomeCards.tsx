@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { TruncText } from "@/components/ui/TruncText";
 import { api } from "@/convex/_generated/api";
 import { matchDate } from "@/lib/dates";
+import { formatBg, formatKind } from "@/lib/formatColor";
 import { cn } from "@/lib/utils";
 import type { FunctionReturnType } from "convex/server";
 import { ChevronRight, Eye, MoreVertical, Pencil, Trophy } from "lucide-react";
@@ -248,7 +249,12 @@ export function LiveHero({
     match.live?.battingSide === "A" ? match.sideBName : match.sideAName;
 
   return (
-    <div className="relative rounded-2xl bg-ink text-bg shadow-card">
+    <div
+      className={cn(
+        "relative rounded-2xl text-bg shadow-card",
+        formatBg(formatKind(match)),
+      )}
+    >
       <Link
         href={`/matches/${match._id}/watch`}
         className="block px-4 pb-4 pt-4 active:opacity-80"

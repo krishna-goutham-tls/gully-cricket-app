@@ -14,6 +14,7 @@ import {
   type Profile,
 } from "@/components/player/ProfileParts";
 import { CountStrip, InningsBars } from "@/components/player/Charts";
+import { ComparePicker } from "@/components/player/ComparePicker";
 import { useAuth } from "@/components/providers/AuthProvider";
 import { shortDate } from "@/lib/dates";
 import type { PlayerShareData, ShareStat } from "@/components/share/ShareCard";
@@ -559,6 +560,7 @@ export default function PlayerDetailPage() {
   // player's role/innings split once `stats` loads, without a hook that has
   // to run conditionally.
   const [discipline, setDiscipline] = useState<Discipline | null>(null);
+  const [vsOpen, setVsOpen] = useState(false);
   // A profile opens on the whole career; a season is one tap away.
   const [scope, setScope] = useState<Scope>("all");
   const [format, setFormat] = useState<FormatPick>("all");
@@ -700,6 +702,16 @@ export default function PlayerDetailPage() {
               </button>
             )}
             <div className="-mr-2 flex items-center gap-1">
+              {features.compare ? (
+                <button
+                  type="button"
+                  aria-label="Compare with another player"
+                  onClick={() => setVsOpen(true)}
+                  className="flex h-11 w-11 items-center justify-center rounded-xl text-[13px] font-semibold text-bg/70 active:bg-white/10"
+                >
+                  VS
+                </button>
+              ) : null}
               <Link
                 href={`/hero?playerId=${stats.userId}`}
                 aria-label="Hero — one day's flex"
@@ -976,6 +988,24 @@ export default function PlayerDetailPage() {
           </section>
         ) : null}
       </main>
+
+      {vsOpen && features.compare ? (
+        <ComparePicker
+          playerId={stats.userId}
+          met={[...stats.vsBowlers, ...stats.vsBatters].map((r) => ({
+            userId: String(r.userId),
+            balls: r.balls,
+          }))}
+          onClose={() => setVsOpen(false)}
+          onPick={(otherId) =>
+            router.push(
+              `/players/${stats.userId}/vs/${otherId}${
+                selectedSeason ? `?season=${selectedSeason._id}` : ""
+              }`,
+            )
+          }
+        />
+      ) : null}
     </div>
   );
 }

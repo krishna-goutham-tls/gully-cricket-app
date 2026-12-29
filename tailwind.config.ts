@@ -5,6 +5,8 @@ const config: Config = {
     "./pages/**/*.{js,ts,jsx,tsx,mdx}",
     "./components/**/*.{js,ts,jsx,tsx,mdx}",
     "./app/**/*.{js,ts,jsx,tsx,mdx}",
+    // lib/formatColor.ts holds the format background classes.
+    "./lib/**/*.{js,ts,jsx,tsx}",
   ],
   theme: {
     extend: {
@@ -31,6 +33,11 @@ const config: Config = {
           DEFAULT: "#c0392b",
           soft: "#fdf1ef",
         },
+        // Format colours (Test uses ink). One use each: the score pad and
+        // watch headers, Home's live card, the format tiles. Cream /70 and
+        // gold both clear AA on them. Mapping lives in lib/formatColor.ts.
+        odi: "#1b3550", // deep blue
+        indiv: "#3d2238", // deep plum
       },
       fontFamily: {
         sans: ["var(--font-sans)", "system-ui", "sans-serif"],

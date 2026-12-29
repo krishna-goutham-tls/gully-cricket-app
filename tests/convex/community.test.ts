@@ -81,6 +81,7 @@ describe("community switches", () => {
       visitorsOnLeaders: false,
       impactPlayers: true,
       individuals: true,
+      compare: true,
     });
     const s = await t.query(api.orgs.settings, { token: admin.token, orgId });
     expect(s!.features).toEqual({
@@ -92,6 +93,7 @@ describe("community switches", () => {
       visitorsOnLeaders: false,
       impactPlayers: true,
       individuals: true,
+      compare: true,
     });
     expect(s!.admins).toEqual(["Asha"]);
     expect(s!.juniorBoardTitle).toBe("Playground Bullies");

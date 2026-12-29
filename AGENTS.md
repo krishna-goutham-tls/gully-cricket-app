@@ -29,8 +29,8 @@ Any active org member can create matches, score, and use Practice mode
 (Profile → Settings). An **admin** also approves PIN resets, sends the invite
 link, removes members, and runs the Community and Extra features groups in
 Settings: the name, admins, invite link, Visitors (show visitors on Leaders),
-seasons, grounds, and the Series, Test matches, Impact players, The Roast and junior board
-switches. The platform owner (`users.isPlatformAdmin`) also sees All
+seasons, grounds, and the Series, Test matches, Impact players, Compare players, The Roast
+and junior board switches. The platform owner (`users.isPlatformAdmin`) also sees All
 communities on `/admin`, where a community can be closed or opened again.
 
 **Stack:** Next.js 14 (App Router) · TypeScript · Tailwind · Convex · Netlify
@@ -185,9 +185,10 @@ so the live bundle talks to `dusty-jellyfish-63`. Do not set
 
 - **The ball log is append-only.** Everything replays from it; undo depends on
   it. A fix that rewrites history is the wrong fix.
-- **Nothing gets added to the score pad**, except Catch Drop (CD), which
-  Krishna explicitly put there. New inputs otherwise go to post-match
-  surfaces, never mid-over.
+- **Nothing gets added to the score pad**, except Catch Drop (CD) and the
+  Change buttons under the batters before the first ball, both of which
+  Krishna asked for. New inputs otherwise go to post-match surfaces, never
+  mid-over.
 - **`recomputeAndPersist` (`convex/scoring.ts`) changes with extreme care.**
 - **Prod stays not browser-verified.** Agents log in only on Convex dev, with the
   test accounts below. Name what Krishna should eyeball on prod. Never claim a UI

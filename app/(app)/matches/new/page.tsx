@@ -11,6 +11,8 @@ import { type SideValue } from "@/components/match/SideChoice";
 import { PlayerSideRow } from "@/components/match/PlayerSideRow";
 import { Choice, SettingRow, Stepper } from "@/components/match/SettingRow";
 import { usePlayableGrounds } from "@/components/ground/GroundChips";
+import { FormatTile } from "@/components/match/FormatTile";
+import type { FormatKind } from "@/lib/formatColor";
 import {
   DEFAULT_TEST_MINUTES,
   MAX_TEST_MINUTES,
@@ -18,11 +20,9 @@ import {
 } from "@/convex/lib/clock";
 import {
   getLastDurationMinutes,
-  getLastFormat,
   getLastOvers,
   getLastOversEach,
   getLastOversPerPlayer,
-  getLastPlay,
   setLastDurationMinutes,
   setLastFormat,
   setLastOvers,
@@ -39,7 +39,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, ChevronDown, History, Shuffle, X } from "lucide-react";
 
-type Step = "who" | "teams" | "start";
+type Step = "format" | "who" | "teams" | "start";
 type Side = "A" | "B";
 type Play = "teams" | "individuals";
 
@@ -70,18 +70,11 @@ export default function NewMatchPage() {
     grounds.find((g) => g._id === groundId) ??
     grounds.find((g) => g.isHome) ??
     null;
-  const recentMatches = useQuery(
-    api.matches.list,
+  // The community's last friendly of each format: the tiles show its
+  // settings and the picked format starts from them.
+  const last = useQuery(
+    api.matches.lastSettings,
     token && activeOrgId ? { token, orgId: activeOrgId } : "skip",
-  );
-  // A friendly starts from the last friendly: a tournament match has its own
-  // teams, and an abandoned match may be a mistake.
-  const lastMatchId = recentMatches?.find(
-    (m) => m.status !== "abandoned" && !m.tournamentId,
-  )?._id;
-  const lastMatch = useQuery(
-    api.matches.get,
-    token && lastMatchId ? { token, matchId: lastMatchId } : "skip",
   );
   // Player level for the team split — the same all-round board the Players
   // tab ranks on, so the teams it builds match what everyone can already see.
@@ -96,7 +89,7 @@ export default function NewMatchPage() {
   const startInnings = useMutation(api.scoring.startInnings);
   const addGuest = useMutation(api.players.addGuest);
 
-  const [step, setStep] = useState<Step>("who");
+  const [step, setStep] = useState<Step>("format");
   const [available, setAvailable] = useState<string[]>([]);
   const [nameA, setNameA] = useState("");
   const [nameB, setNameB] = useState("");
@@ -115,10 +108,9 @@ export default function NewMatchPage() {
   const [openPick, setOpenPick] = useState<"striker" | "non" | "bowler" | null>(
     null,
   );
-  const [format, setFormat] = useState<"limited" | "test">(() =>
-    getLastFormat(),
-  );
-  const [overs, setOvers] = useState(() => getLastOvers(getLastFormat()));
+  // Both come from the format picker, the first screen.
+  const [format, setFormat] = useState<"limited" | "test">("limited");
+  const [overs, setOvers] = useState(() => getLastOvers("limited"));
   const [oversPerPlayer, setOversPerPlayer] = useState(() =>
     getLastOversPerPlayer(),
   );
@@ -128,7 +120,7 @@ export default function NewMatchPage() {
   const [battingMode, setBattingMode] = useState<"double" | "single">("double");
   // Teams or Individuals. Individuals skips the Teams step and the toss: one
   // list, in batting order, and a first bowler.
-  const [play, setPlay] = useState<Play>(() => getLastPlay());
+  const [play, setPlay] = useState<Play>("teams");
   /** Individuals overs each. 0 = Unlimited (bat till out or retired). */
   const [oversEach, setOversEach] = useState(() => getLastOversEach());
   const [order, setOrder] = useState<string[]>([]);
@@ -158,47 +150,82 @@ export default function NewMatchPage() {
     setPlay("teams");
   }, [featuresLive, individualsOn, play]);
 
-  // The community's last match sets the defaults, so every phone starts the
-  // same. The values saved on this phone only cover a community's first match.
-  const defaultsApplied = useRef(false);
-  useEffect(() => {
-    if (defaultsApplied.current || !lastMatch || !featuresLive) return;
-    defaultsApplied.current = true;
-    if (lastMatch.individuals) {
-      if (!features.individuals) return;
-      setPlay("individuals");
-      setOversEach(lastMatch.individuals.oversEach ?? 0);
+  // Reuse offers the last friendly of the same kind: teams (ODI or Test,
+  // whichever was later) or Individuals.
+  const lastTeams =
+    last?.odi && last?.test
+      ? last.odi.createdAt > last.test.createdAt
+        ? last.odi
+        : last.test
+      : (last?.odi ?? last?.test);
+  const lastMatchId = individuals ? last?.individuals?.matchId : lastTeams?.matchId;
+  const lastMatch = useQuery(
+    api.matches.get,
+    token && lastMatchId ? { token, matchId: lastMatchId } : "skip",
+  );
+
+  // Each format starts from the community's last match of that format, so
+  // every phone starts the same. The values saved on this phone only cover a
+  // format the community has not played yet.
+  const oversPerPlayerOk = (n: number | undefined): n is number =>
+    n !== undefined && Number.isInteger(n) && n >= 2 && n <= 20 && n % 2 === 0;
+  const lastOdiOvers = last?.odi?.overs ?? getLastOvers("limited");
+  const lastTestMinutes = (() => {
+    const mins = last?.test?.minutes;
+    return mins !== undefined &&
+      Number.isInteger(mins) &&
+      mins >= MIN_TEST_MINUTES &&
+      mins <= MAX_TEST_MINUTES
+      ? mins
+      : last?.test
+        ? DEFAULT_TEST_MINUTES
+        : getLastDurationMinutes();
+  })();
+  const lastOversEach = last?.individuals
+    ? (last.individuals.oversEach ?? 0)
+    : getLastOversEach();
+
+  function applyDefaults(kind: FormatKind) {
+    if (kind === "individuals") {
+      setOversEach(lastOversEach);
       return;
     }
-    setPlay("teams");
-    if (lastMatch.format === "test" && !features.testMatches) return;
-    setFormat(lastMatch.format);
-    setOvers(lastMatch.overs);
-    if (
-      lastMatch.format === "limited" &&
-      lastMatch.oversPerPlayer >= 2 &&
-      lastMatch.oversPerPlayer <= 20 &&
-      lastMatch.oversPerPlayer % 2 === 0
-    ) {
-      setOversPerPlayer(lastMatch.oversPerPlayer);
+    const src = kind === "test" ? last?.test : last?.odi;
+    setOvers(src?.overs ?? getLastOvers(kind === "test" ? "test" : "limited"));
+    if (kind === "test") {
+      setDurationMinutes(lastTestMinutes);
+    } else {
+      const opp = last?.odi?.oversPerPlayer;
+      setOversPerPlayer(oversPerPlayerOk(opp) ? opp : getLastOversPerPlayer());
     }
-    setBattingMode(lastMatch.battingMode);
-    if (lastMatch.lastBatsmanAlone !== undefined) {
-      setLastBatsmanAlone(lastMatch.lastBatsmanAlone);
-    }
-    if (lastMatch.format === "test") {
-      const mins = lastMatch.clock
-        ? Math.round(lastMatch.clock.durationMs / 60000)
-        : DEFAULT_TEST_MINUTES;
-      setDurationMinutes(
-        Number.isInteger(mins) &&
-          mins >= MIN_TEST_MINUTES &&
-          mins <= MAX_TEST_MINUTES
-          ? mins
-          : DEFAULT_TEST_MINUTES,
-      );
-    }
-  }, [lastMatch, features.testMatches, features.individuals, featuresLive]);
+    setBattingMode(src?.battingMode ?? "double");
+    setLastBatsmanAlone(src?.lastBatsmanAlone ?? true);
+  }
+
+  const kind: FormatKind = individuals
+    ? "individuals"
+    : format === "test"
+      ? "test"
+      : "odi";
+  // The defaults may land after the pick on a slow signal. The scorer's own
+  // changes (opening the settings) win over them.
+  const defaultsApplied = useRef(false);
+  useEffect(() => {
+    if (defaultsApplied.current || last === undefined || step === "format") return;
+    defaultsApplied.current = true;
+    applyDefaults(kind);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [last, step]);
+
+  /** The format tiles on offer, in their fixed order. */
+  const kinds: FormatKind[] = [
+    "odi",
+    ...(testsOn ? (["test"] as const) : []),
+    ...(individualsOn ? (["individuals"] as const) : []),
+  ];
+  // Only ODI on offer: no question to ask, the flow starts at Who's here?
+  const onlyOdi = kinds.length === 1;
+  const baseStep: Step = onlyOdi ? "who" : "format";
 
   const nameOf = useMemo(() => {
     const m = new Map(players.map((p) => [String(p.userId), p.displayName]));
@@ -233,6 +260,9 @@ export default function NewMatchPage() {
   const stepAt = useRef(0);
   // Back and forward skip the buttons, so each step entry re-checks the teams.
   const reconcileRef = useRef<() => boolean>(() => true);
+  // Where the flow starts: the format picker, or Who's here? when it skips.
+  const baseStepRef = useRef<Step>(baseStep);
+  baseStepRef.current = baseStep;
 
   useEffect(() => {
     // A reload keeps the browser's entries for this flow but not the draft.
@@ -246,9 +276,13 @@ export default function NewMatchPage() {
         boundaryDepth?: number;
       } | null;
       depthRef.current = state?.boundaryDepth ?? 0;
-      const next = state?.boundaryStep ?? "who";
+      const next = state?.boundaryStep ?? baseStepRef.current;
       setTossOpen(false);
-      setStep(next !== "who" && !reconcileRef.current() ? "who" : next);
+      setStep(
+        (next === "teams" || next === "start") && !reconcileRef.current()
+          ? "who"
+          : next,
+      );
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -270,8 +304,34 @@ export default function NewMatchPage() {
   }
 
   function goBack() {
-    if (step !== "who") window.history.back();
+    if (step === baseStep) return;
+    // No entry of ours to go back to (the picker was skipped on cached
+    // switches that the live ones overturned): step back in place.
+    if (depthRef.current > 0) window.history.back();
+    else setStep(baseStep);
   }
+
+  /** One tap on a tile: that format, straight on to Who's here? */
+  function pickFormat(next: FormatKind) {
+    if (tooSoon()) return;
+    setPlay(next === "individuals" ? "individuals" : "teams");
+    setFormat(next === "test" ? "test" : "limited");
+    applyDefaults(next);
+    defaultsApplied.current = last !== undefined;
+    enterStep("who");
+  }
+
+  // Only ODI on offer: skip the picker. Cached switches are enough here;
+  // goBack copes if the live ones bring a second format.
+  useEffect(() => {
+    if (!onlyOdi || step !== "format") return;
+    setPlay("teams");
+    setFormat("limited");
+    applyDefaults("odi");
+    defaultsApplied.current = last !== undefined;
+    setStep("who");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onlyOdi, step]);
 
   /** Drop our step entries so back from the score pad leaves the create flow. */
   async function dropStepEntries() {
@@ -673,7 +733,7 @@ export default function NewMatchPage() {
 
   const header = (
     <header className="sticky top-0 z-30 flex items-center gap-2 border-b border-line bg-bg/95 px-5 pb-3 pt-[calc(var(--safe-top)+1rem)] backdrop-blur">
-      {step === "who" ? (
+      {step === baseStep ? (
         <Link
           href="/home"
           aria-label="Back"
@@ -709,6 +769,48 @@ export default function NewMatchPage() {
     </div>
   );
 
+  // ── Screen 0: what are we playing ──
+  if (step === "format") {
+    // Only ODI on offer: the effect above moves straight on.
+    if (onlyOdi) return <div className="min-h-dvh bg-bg" />;
+    const notes: Record<FormatKind, string> | null =
+      last === undefined
+        ? null
+        : {
+            odi: `${lastOdiOvers} ov`,
+            test: `${lastTestMinutes} min`,
+            individuals:
+              lastOversEach > 0 ? `${lastOversEach} ov each` : "Unlimited",
+          };
+    return (
+      <div className="flex min-h-dvh flex-col bg-bg pb-[calc(2rem+env(safe-area-inset-bottom))] pt-[calc(var(--safe-top)+1rem)]">
+        <main className="mx-auto flex w-full max-w-md flex-1 flex-col px-5">
+          <Link
+            href="/home"
+            aria-label="Back"
+            className="-ml-3 flex h-11 w-11 items-center justify-center rounded-xl text-muted active:bg-ink/[0.04]"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </Link>
+          <h1 className="mt-2 text-2xl font-semibold tracking-tight text-ink">
+            What are we playing?
+          </h1>
+          {/* Tiles sit low, in thumb reach; the question stays on top. */}
+          <div className="mt-auto space-y-3 pt-6">
+            {kinds.map((k) => (
+              <FormatTile
+                key={k}
+                kind={k}
+                note={notes?.[k]}
+                onClick={() => pickFormat(k)}
+              />
+            ))}
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   // ── Screen 1: who's here ──
   if (step === "who") {
     const need = individuals ? 2 : 4;
@@ -720,33 +822,6 @@ export default function NewMatchPage() {
       <div className="flex min-h-dvh flex-col bg-bg">
         {header}
         <main className="mx-auto w-full max-w-md flex-1 space-y-4 px-5 py-4 pb-32">
-          {individualsOn ? (
-            <div className="grid grid-cols-2 gap-1 rounded-xl border border-line bg-surface p-1">
-              {(
-                [
-                  { value: "teams", label: "Teams" },
-                  { value: "individuals", label: "Individuals" },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  aria-pressed={play === opt.value}
-                  onClick={() => {
-                    // The scorer's pick wins over defaults that load late.
-                    defaultsApplied.current = true;
-                    setPlay(opt.value);
-                  }}
-                  className={cn(
-                    "min-h-11 rounded-lg text-[13px] font-semibold",
-                    play === opt.value ? "bg-ink text-bg" : "text-muted",
-                  )}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          ) : null}
           {canReuse && lastMatch ? (
             <button
               type="button"
@@ -1198,21 +1273,6 @@ export default function NewMatchPage() {
             </button>
             {settingsOpen ? (
               <div className="space-y-3 px-4 pb-4 pt-1">
-                {testsOn ? (
-                  <SettingRow label="Format">
-                    <Choice
-                      options={[
-                        { value: "limited", label: "ODI" },
-                        { value: "test", label: "Test" },
-                      ]}
-                      value={format}
-                      onChange={(v) => {
-                        setFormat(v);
-                        setOvers(getLastOvers(v));
-                      }}
-                    />
-                  </SettingRow>
-                ) : null}
                 <SettingRow label="Overs">
                   <NumberField
                     aria-label="Overs per innings"

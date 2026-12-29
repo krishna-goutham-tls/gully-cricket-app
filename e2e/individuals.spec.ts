@@ -17,9 +17,10 @@ test("individuals: set up, score, end, standings on every screen", async ({ page
   const { token } = await loginAs(page, "organiser", ORG_A);
   const shots = `e2e/out/shots/${info.project.name}`;
   await open(page, "/matches/new");
+  await expect(page.getByRole("heading", { name: "What are we playing?" })).toBeVisible();
+  await page.getByRole("button", { name: /^INDIVIDUALS/ }).click();
   await expect(page.getByRole("heading", { name: "Who’s here?" })).toBeVisible();
-
-  await page.getByRole("button", { name: "Individuals", exact: true }).click();
+  await page.waitForTimeout(450);
   for (const n of [NAMES.organiser, NAMES.admin2, NAMES.player]) {
     await page.getByRole("button", { name: new RegExp(`^${n}`) }).first().click();
   }

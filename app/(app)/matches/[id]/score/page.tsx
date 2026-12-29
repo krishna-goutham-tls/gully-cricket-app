@@ -16,11 +16,18 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { buzzBall } from "@/lib/haptics";
+import { formatBg, formatKind } from "@/lib/formatColor";
 import { matchBoardLabel, matchBoardLine } from "@/lib/matchBoard";
 import { useWakeLock } from "@/lib/useWakeLock";
 import { cn, errorMessage } from "@/lib/utils";
 import { useMutation, useQuery } from "convex/react";
-import { ArrowLeft, Eye, Undo2, Users } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowLeftRight,
+  Eye,
+  Undo2,
+  Users,
+} from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -30,6 +37,7 @@ type Sheet =
   | { kind: "extra"; type: "bye" | "legbye" | "noball" | "wide" }
   | { kind: "wicket" }
   | { kind: "bowler" }
+  | { kind: "opener"; slot: "striker" | "non" }
   | { kind: "batsman" }
   | { kind: "retire" }
   | { kind: "squad" }
@@ -169,6 +177,7 @@ export default function ScorePage() {
   const recordBall = useMutation(api.scoring.recordBall);
   const undoLastBall = useMutation(api.scoring.undoLastBall);
   const setBowler = useMutation(api.scoring.setBowler);
+  const changeOpener = useMutation(api.scoring.changeOpener);
   const setNextBatsman = useMutation(api.scoring.setNextBatsman);
   const retireBatsman = useMutation(api.scoring.retireBatsman);
   const tagDrop = useMutation(api.scoring.tagDrop);
@@ -835,6 +844,12 @@ export default function ScorePage() {
     live.currentOverBalls.filter((b) => !b.isRetire).length === 0;
 
   const isTest = state.ruleSnapshot.inningsPerSide === 2;
+
+  // Before the first ball of an innings (a retire counts as one) either
+  // batter can still change: picked in a hurry, or someone else padded up.
+  const canChangeOpeners =
+    live.lastBalls.length === 0 && !live.needBatsman && !!live.striker;
+
   const aggBat = state.innings
     .filter((i) => i.battingSide === live.battingSide)
     .reduce((s, i) => s + i.totalRuns, 0);
@@ -966,7 +981,12 @@ export default function ScorePage() {
       suppressTimeUp={confirmEndInnings}
     >
     <div className="flex min-h-dvh flex-col bg-bg">
-      <header className="bg-ink px-4 pb-5 pt-[calc(var(--safe-top)+1rem)] text-bg">
+      <header
+        className={cn(
+          "px-4 pb-5 pt-[calc(var(--safe-top)+1rem)] text-bg",
+          formatBg(formatKind({ format: state.ruleSnapshot.format, individuals: ind })),
+        )}
+      >
         <div className="flex items-center justify-between">
           {/* Negative margins keep the 44px hit areas from growing the header. */}
           <Link
@@ -1108,8 +1128,9 @@ export default function ScorePage() {
             oneBatter ? "grid-cols-2" : "grid-cols-3",
           )}
         >
-          {/* Gold fill marks who is facing — readable at a glance mid-over */}
-          <div className="rounded-2xl bg-accent/20 px-2 py-2 ring-1 ring-accent/60">
+          {/* Gold ring and label mark who is facing; the fill stays neutral so
+              it reads the same on every format colour. */}
+          <div className="flex flex-col rounded-2xl bg-white/[0.05] px-2 py-2 ring-1 ring-accent/60">
             <p className="font-semibold uppercase tracking-wide text-accent">
               {lastMan ? "Last man" : solo ? "Batting" : "On strike"}
             </p>
@@ -1132,9 +1153,20 @@ export default function ScorePage() {
                 ) : null}
               </p>
             ) : null}
+            {canChangeOpeners ? (
+              <button
+                type="button"
+                disabled={busy}
+                aria-label={solo ? "Change batter" : "Change striker"}
+                onClick={() => setSheet({ kind: "opener", slot: "striker" })}
+                className="mt-auto min-h-11 w-full pt-1 text-[13px] font-semibold text-accent"
+              >
+                Change
+              </button>
+            ) : null}
           </div>
           {oneBatter ? null : (
-            <div className="rounded-2xl bg-white/[0.05] px-2 py-2">
+            <div className="flex flex-col rounded-2xl bg-white/[0.05] px-2 py-2">
               <p className="font-semibold uppercase tracking-wide text-bg/70">
                 Non-striker
               </p>
@@ -1156,9 +1188,20 @@ export default function ScorePage() {
                   ) : null}
                 </p>
               ) : null}
+              {canChangeOpeners ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-label="Change non-striker"
+                  onClick={() => setSheet({ kind: "opener", slot: "non" })}
+                  className="mt-auto min-h-11 w-full pt-1 text-[13px] font-semibold text-accent"
+                >
+                  Change
+                </button>
+              ) : null}
             </div>
           )}
-          <div className="rounded-2xl bg-white/[0.05] px-2 py-2">
+          <div className="flex flex-col rounded-2xl bg-white/[0.05] px-2 py-2">
             <p className="font-semibold uppercase tracking-wide text-bg/70">
               Bowling
             </p>
@@ -1178,7 +1221,7 @@ export default function ScorePage() {
                 type="button"
                 disabled={busy}
                 onClick={() => setSheet({ kind: "bowler" })}
-                className="mt-1 min-h-11 w-full text-[13px] font-semibold text-accent"
+                className="mt-auto min-h-11 w-full pt-1 text-[13px] font-semibold text-accent"
               >
                 Change
               </button>
@@ -1564,6 +1607,77 @@ export default function ScorePage() {
                 ) : null}
               </>
             ) : null}
+
+            {activeSheet.kind === "opener"
+              ? (() => {
+                  const slot = activeSheet.slot;
+                  const here = slot === "striker" ? live.striker : live.nonStriker;
+                  const other = slot === "striker" ? live.nonStriker : live.striker;
+                  // The bowler (a common player) cannot bat as well.
+                  const bowlerId = live.bowler ? String(live.bowler.userId) : null;
+                  return (
+                    <>
+                      <p className="text-[15px] font-semibold text-ink">
+                        {slot === "non" ? "Non-striker" : solo ? "Batting" : "On strike"}
+                      </p>
+                      <div className="mt-4 grid grid-cols-2 gap-2">
+                        {battingPlayers
+                          .filter((p) => String(p.userId) !== bowlerId)
+                          .map((p) => {
+                            const id = String(p.userId);
+                            const isHere = !!here && String(here.userId) === id;
+                            const isOther = !!other && String(other.userId) === id;
+                            return (
+                              <button
+                                key={id}
+                                type="button"
+                                disabled={busy}
+                                aria-pressed={isHere}
+                                onClick={() =>
+                                  isHere
+                                    ? setSheet(null)
+                                    : tap("opener", async () => {
+                                        if (!token) return;
+                                        await changeOpener({
+                                          token,
+                                          matchId,
+                                          slot,
+                                          batsmanId: p.userId,
+                                        });
+                                        setSheet(null);
+                                      })
+                                }
+                                className={cn(
+                                  "min-h-11 rounded-2xl border px-3 py-3.5 text-left text-[15px] font-medium active:scale-[0.98]",
+                                  isHere
+                                    ? "border-accent bg-accent-soft text-accent-deep"
+                                    : "border-line text-ink active:border-accent active:bg-accent-soft",
+                                )}
+                              >
+                                <span className="flex items-center gap-1.5">
+                                  <span className="min-w-0">{p.displayName}</span>
+                                  {isOther ? (
+                                    <span role="img" aria-label="Swap ends" className="shrink-0 text-muted">
+                                      <ArrowLeftRight aria-hidden className="h-4 w-4" />
+                                    </span>
+                                  ) : null}
+                                </span>
+                              </button>
+                            );
+                          })}
+                      </div>
+                      <Button
+                        variant="ghost"
+                        fullWidth
+                        className="mt-3"
+                        onClick={() => setSheet(null)}
+                      >
+                        Cancel
+                      </Button>
+                    </>
+                  );
+                })()
+              : null}
 
             {activeSheet.kind === "batsman" ? (
               <>

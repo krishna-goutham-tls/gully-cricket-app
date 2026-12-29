@@ -25,8 +25,12 @@ From the logo: charcoal field, cream stumps, gold bails. Defined in `tailwind.co
 | `accent-deep` | `#8a5a0b` | Gold **text** on paper or white. |
 | `danger` | `#c0392b` | Destructive. |
 | `danger-soft` | `#fdf1ef` | Destructive wash. |
+| `odi` | `#1b3550` | Format colour, ODI: score pad header, Home live card, watch header, format picker tiles. Nowhere else. |
+| `indiv` | `#3d2238` | Format colour, Individuals: score pad header, Home live card, watch header, format picker tiles. Nowhere else. |
 
-On ink, cream copy is `text-bg/70` or stronger. Never `text-bg/35`–`/50`.
+Test's format colour is `ink`. The format → colour mapping lives in one place, `lib/formatColor.ts`; read it from there, never pick the class by hand.
+
+On ink, cream copy is `text-bg/70` or stronger. Never `text-bg/35`–`/50`. The same holds on `odi` and `indiv`, where cream `/70` and `accent` gold both clear AA.
 
 No `zinc`, `gray`, `slate`, raw `#f7f7f5`, or `bg-black` (use `bg-ink`). Canvas/SVG hex is allowed only when it equals a token.
 
@@ -115,7 +119,14 @@ Cards: `rounded-2xl border border-line bg-surface shadow-card`.
 2. **PIN pad**
 3. **Coin toss** — the coin is the control. Bat / Bowl stay large and **equal**.
 4. **Landing / rules / legal** — gold fills, bigger type, DemoPad miniature keys.
-5. **Records** (`/records`) — two tabs under one season picker: **Honours**
+5. **Format colours** — the score pad header, the watch header and Home's
+   live card are filled with the match's format colour (ODI `odi`, Test
+   `ink`, Individuals `indiv`) so the kind of match reads at a glance. New
+   match opens on **What are we playing?**: one large tile per format
+   (`FormatTile`, `min-h-28`, `rounded-2xl`), filled with its colour, a word,
+   a bar mark and the community's last setting. Result cards stay as they
+   are.
+6. **Records** (`/records`) — two tabs under one season picker: **Honours**
    (the default) on paper and **The Roast** on ink (`bg-ink` fills the page).
    Each tab is rows grouped by discipline (Match winners, Batting, Bowling,
    Fielding, Team); section labels are plain nouns with no explainer line, and
