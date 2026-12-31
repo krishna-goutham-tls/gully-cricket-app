@@ -162,7 +162,7 @@ export function PlayerSheet({
                 }
               />
               <SwitchRow
-                label="Visitor"
+                label="Guest"
                 checked={player.playerTags.includes("visitor")}
                 disabled={busy}
                 onChange={() =>
@@ -174,7 +174,7 @@ export function PlayerSheet({
           {showAdmin ? (
             <SwitchRow
               label="Admin"
-              line={tagged ? "Juniors and visitors cannot be admin" : undefined}
+              line={tagged ? "Juniors and guests cannot be admin" : undefined}
               checked={player.isAdmin}
               disabled={busy || (tagged && !player.isAdmin)}
               onChange={(on) =>

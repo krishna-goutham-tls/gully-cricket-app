@@ -417,7 +417,7 @@ function AdminGroups() {
           onClick={() => setAdminsOpen(true)}
         />
         <LinkRow label="Invite link" onClick={() => setInviteOpen(true)} />
-        <LinkRow label="Visitors" href="/community/visitors" />
+        <LinkRow label="Guests" href="/community/visitors" />
         <SeasonsRow />
         <Row label="Grounds" open={groundsOpen} onClick={() => setGroundsOpen((v) => !v)} />
         {groundsOpen ? <GroundsSettings /> : null}
