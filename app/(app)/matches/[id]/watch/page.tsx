@@ -111,7 +111,7 @@ export default function WatchPage() {
       role="watcher"
       matchId={matchId}
     >
-    <div className="min-h-dvh bg-bg">
+    <div className="bg-bg">
       <header
         className={cn(
           "px-4 pb-6 pt-[calc(var(--safe-top)+1rem)] text-bg",

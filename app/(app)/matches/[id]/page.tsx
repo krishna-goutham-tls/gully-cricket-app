@@ -170,7 +170,7 @@ export default function MatchDetailPage() {
   };
 
   return (
-    <div className="min-h-dvh bg-bg pb-2">
+    <div className="bg-bg pb-2">
       <header className="bg-ink px-4 pb-4 pt-[calc(var(--safe-top)+0.5rem)] text-bg">
         <div className="mx-auto max-w-md">
           <div className="flex items-center justify-between gap-2">
