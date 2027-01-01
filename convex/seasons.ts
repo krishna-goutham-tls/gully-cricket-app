@@ -184,6 +184,79 @@ export const get = query({
   },
 });
 
+/** Long enough for "Summer 2027 League", short enough for one line on Home. */
+export const SEASON_NAME_MAX = 40;
+
+function cleanSeasonName(raw: string | undefined, n: number) {
+  const trimmed = raw?.trim().replace(/\s+/g, " ");
+  if (!trimmed) return seasonLabel(n);
+  if (trimmed.length > SEASON_NAME_MAX) {
+    throw new Error(`Keep the season name under ${SEASON_NAME_MAX + 1} characters`);
+  }
+  return trimmed;
+}
+
+async function activeSeason(ctx: MutationCtx, orgId: Id<"orgs">) {
+  return await ctx.db
+    .query("seasons")
+    .withIndex("by_org_status", (q) => q.eq("orgId", orgId).eq("status", "active"))
+    .unique();
+}
+
+/**
+ * Open the next season. `startedAt` is passed by a rollover, so the new season
+ * begins the moment the old one ends and no match falls between them.
+ */
+async function openSeason(
+  ctx: MutationCtx,
+  orgId: Id<"orgs">,
+  userId: Id<"users">,
+  rawName: string | undefined,
+  startedAt?: number,
+) {
+  const existing = await ctx.db
+    .query("seasons")
+    .withIndex("by_org", (q) => q.eq("orgId", orgId))
+    .collect();
+  const n = existing.length + 1;
+  const name = cleanSeasonName(rawName, n);
+  let from = startedAt ?? Date.now();
+  // First season takes the existing book. Later seasons still start from now.
+  if (n === 1 && startedAt == null) {
+    const earliest = await earliestMatchCreatedAt(ctx, orgId);
+    if (earliest != null) from = earliest;
+  }
+  return await ctx.db.insert("seasons", {
+    orgId,
+    name,
+    status: "active",
+    startedAt: from,
+    createdBy: userId,
+  });
+}
+
+/** Close the running season: stamp its awards from the regulars board. */
+async function closeSeason(ctx: MutationCtx, orgId: Id<"orgs">, userId: Id<"users">) {
+  const active = await activeSeason(ctx, orgId);
+  if (!active) throw new Error("No season is running");
+
+  const endedAt = Date.now();
+  const board = await loadRegularsBoard(ctx, orgId, {
+    afterTs: active.startedAt,
+    beforeTs: endedAt,
+  });
+  const awards = awardsFromBoard(board);
+
+  await ctx.db.patch(active._id, {
+    status: "complete",
+    endedAt,
+    endedBy: userId,
+    awards,
+    awardKinds: awards.map((a) => a.kind),
+  });
+  return { endedId: active._id, endedAt };
+}
+
 export const start = mutation({
   args: {
     token: v.string(),
@@ -192,36 +265,10 @@ export const start = mutation({
   },
   handler: async (ctx, args) => {
     const { user } = await requireOrgAdmin(ctx, args.token, args.orgId);
-
-    const active = await ctx.db
-      .query("seasons")
-      .withIndex("by_org_status", (q) =>
-        q.eq("orgId", args.orgId).eq("status", "active"),
-      )
-      .unique();
-    if (active) throw new Error("A season is already active");
-
-    const existing = await ctx.db
-      .query("seasons")
-      .withIndex("by_org", (q) => q.eq("orgId", args.orgId))
-      .collect();
-    const n = existing.length + 1;
-    const trimmed = args.name?.trim();
-    const name = trimmed && trimmed.length > 0 ? trimmed : seasonLabel(n);
-    let startedAt = Date.now();
-    // First season takes the existing book. Later seasons still start from now.
-    if (n === 1) {
-      const earliest = await earliestMatchCreatedAt(ctx, args.orgId);
-      if (earliest != null) startedAt = earliest;
+    if (await activeSeason(ctx, args.orgId)) {
+      throw new Error("A season is already running");
     }
-
-    return await ctx.db.insert("seasons", {
-      orgId: args.orgId,
-      name,
-      status: "active",
-      startedAt,
-      createdBy: user._id,
-    });
+    return await openSeason(ctx, args.orgId, user._id, args.name);
   },
 });
 
@@ -275,30 +322,27 @@ export const end = mutation({
   },
   handler: async (ctx, args) => {
     const { user } = await requireOrgAdmin(ctx, args.token, args.orgId);
+    const { endedId } = await closeSeason(ctx, args.orgId, user._id);
+    return endedId;
+  },
+});
 
-    const active = await ctx.db
-      .query("seasons")
-      .withIndex("by_org_status", (q) =>
-        q.eq("orgId", args.orgId).eq("status", "active"),
-      )
-      .unique();
-    if (!active) throw new Error("No active season");
-
-    const endedAt = Date.now();
-    const board = await loadRegularsBoard(ctx, args.orgId, {
-      afterTs: active.startedAt,
-      beforeTs: endedAt,
-    });
-    const awards = awardsFromBoard(board);
-
-    await ctx.db.patch(active._id, {
-      status: "complete",
-      endedAt,
-      endedBy: user._id,
-      awards,
-      awardKinds: awards.map((a) => a.kind),
-    });
-    return active._id;
+/**
+ * End the running season and start the next in one step. One transaction, so
+ * a failure leaves the old season running, and the new one starts at the
+ * exact moment the old one ends. Returns the ended season, for its cards.
+ */
+export const rollover = mutation({
+  args: {
+    token: v.string(),
+    orgId: v.id("orgs"),
+    name: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { user } = await requireOrgAdmin(ctx, args.token, args.orgId);
+    const { endedId, endedAt } = await closeSeason(ctx, args.orgId, user._id);
+    const startedId = await openSeason(ctx, args.orgId, user._id, args.name, endedAt);
+    return { endedId, startedId };
   },
 });
 
