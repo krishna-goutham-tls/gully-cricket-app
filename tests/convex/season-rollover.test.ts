@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { api, community, newTest, person } from "./fixtures";
+import { internal } from "../../convex/_generated/api";
 
 async function setup() {
   const t = newTest();
@@ -65,4 +66,29 @@ test("rollover needs a running season and an admin", async () => {
   await expect(
     t.mutation(api.seasons.rollover, { token: member.token, orgId }),
   ).rejects.toThrow();
+});
+
+test("moveBoundary moves both windows together and refuses to empty a season", async () => {
+  const { t, admin, orgId } = await setup();
+  const firstId = await t.mutation(api.seasons.start, { token: admin.token, orgId });
+  const { startedId } = await t.mutation(api.seasons.rollover, { token: admin.token, orgId });
+  const first = await t.run((ctx) => ctx.db.get(firstId));
+  const at = first!.startedAt + 1;
+
+  const dry = await t.mutation(internal.seasons.moveBoundary, { seasonId: startedId, at, dryRun: true });
+  expect(dry.boundaryAfter).toBe(at);
+  const unchanged = await t.run((ctx) => ctx.db.get(startedId));
+  expect(unchanged?.startedAt).toBe(first!.endedAt);
+
+  await t.mutation(internal.seasons.moveBoundary, { seasonId: startedId, at });
+  const after = await t.run(async (ctx) => ({
+    first: await ctx.db.get(firstId),
+    second: await ctx.db.get(startedId),
+  }));
+  expect(after.first?.endedAt).toBe(at);
+  expect(after.second?.startedAt).toBe(at);
+
+  await expect(
+    t.mutation(internal.seasons.moveBoundary, { seasonId: startedId, at: first!.startedAt }),
+  ).rejects.toThrow(/Would empty/);
 });

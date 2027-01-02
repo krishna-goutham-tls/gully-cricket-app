@@ -13,7 +13,7 @@ import { useMutation, useQuery } from "convex/react";
 import { Id } from "@/convex/_generated/dataModel";
 import { errorMessage } from "@/lib/utils";
 import { PlayerSheet } from "@/components/player/PlayerSheet";
-import { PLAYER_TAG_COPY } from "@/lib/playerLabel";
+import { PLAYER_TAGS, PLAYER_TAG_COPY, type PlayerTag } from "@/lib/playerLabel";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ChevronRight, Plus, X } from "lucide-react";
@@ -34,6 +34,7 @@ export default function PlayersPage() {
   const [guestPhone, setGuestPhone] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [savingTag, setSavingTag] = useState<string | null>(null);
 
   const players = useQuery(
     api.players.listOrgPlayers,
@@ -56,6 +57,7 @@ export default function PlayersPage() {
     isAdmin && token && activeOrgId ? { token, orgId: activeOrgId } : "skip",
   );
   const addGuest = useMutation(api.players.addGuest);
+  const toggleTag = useMutation(api.players.togglePlayerTag);
   const approveMember = useMutation(api.orgs.approveMember);
   const rejectMember = useMutation(api.orgs.rejectMember);
   const approvePinReset = useMutation(api.auth.approvePinReset);
@@ -89,6 +91,19 @@ export default function PlayersPage() {
 
   // The sheet reads the live row, so a tag change shows at once.
   const openPlayer = (players ?? []).find((p) => p.userId === openId) ?? null;
+
+  async function flipTag(userId: Id<"users">, tag: PlayerTag) {
+    if (!token || !activeOrgId || savingTag) return;
+    setSavingTag(`${userId}:${tag}`);
+    setError(null);
+    try {
+      await toggleTag({ token, orgId: activeOrgId, userId, tag });
+    } catch (e) {
+      setError(errorMessage(e, "Could not change that tag"));
+    } finally {
+      setSavingTag(null);
+    }
+  }
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -367,50 +382,61 @@ export default function PlayersPage() {
               {filtered.map((p) => {
                 const isNew =
                   isAdmin && !!p.joinedByLinkAt && Date.now() - p.joinedByLinkAt < NEW_TAG_MS;
-                const words = [
-                  ...(p.isAdmin ? ["Admin"] : []),
-                  ...p.playerTags.map((t) => PLAYER_TAG_COPY[t]),
-                ];
-                const body = (
-                  <>
-                    <span className="min-w-0 flex-1">
+                // Admins tag in place; an admin player takes no tag outside a sandbox.
+                const canTag =
+                  isAdmin && (isSandbox || !p.isAdmin || p.playerTags.length > 0);
+                const chips = canTag
+                  ? PLAYER_TAGS
+                  : PLAYER_TAGS.filter((t) => p.playerTags.includes(t));
+                const open = isAdmin
+                  ? { onClick: () => setOpenId(p.userId) }
+                  : null;
+                return (
+                  <div
+                    key={String(p.userId)}
+                    className="relative flex min-h-14 w-full items-center gap-3 border-b border-line/60 px-4 py-2.5 last:border-b-0 has-[>.row-hit:active]:bg-bg"
+                  >
+                    {open ? (
+                      <button
+                        type="button"
+                        aria-label={p.displayName}
+                        onClick={open.onClick}
+                        className="row-hit absolute inset-0"
+                      />
+                    ) : (
+                      <Link
+                        href={`/players/${p.userId}`}
+                        aria-label={p.displayName}
+                        className="row-hit absolute inset-0"
+                      />
+                    )}
+                    <span className="pointer-events-none min-w-0 flex-1">
                       <span className="line-clamp-2 break-words text-[15px] font-semibold leading-snug text-ink">
                         {p.displayName}
                       </span>
-                      <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 text-[13px] text-muted">
+                      <span className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] text-muted">
                         {isNew ? (
                           <span className="font-semibold text-accent-deep">New</span>
                         ) : null}
-                        {words.length > 0 ? (
-                          <span className="font-semibold text-ink/70">{words.join(" · ")}</span>
-                        ) : isAdmin ? (
-                          <span className="rounded-md border border-line px-1.5 text-[11px] font-semibold leading-5 text-muted">
-                            + Tag
-                          </span>
+                        {p.isAdmin ? (
+                          <span className="font-semibold text-ink/70">Admin</span>
                         ) : null}
+                        {chips.map((t) => (
+                          <TagChip
+                            key={t}
+                            tag={t}
+                            on={p.playerTags.includes(t)}
+                            saving={savingTag === `${p.userId}:${t}`}
+                            onToggle={canTag ? () => void flipTag(p.userId, t) : undefined}
+                          />
+                        ))}
                         <span className="tabular min-w-0 truncate">
                           {summary.get(String(p.userId)) ?? "Yet to play"}
                         </span>
                       </span>
                     </span>
-                    <ChevronRight className="h-4 w-4 shrink-0 text-faint" />
-                  </>
-                );
-                const rowCls =
-                  "flex min-h-14 w-full items-center gap-3 border-b border-line/60 px-4 py-2.5 text-left last:border-b-0 active:bg-bg";
-                return isAdmin ? (
-                  <button
-                    key={String(p.userId)}
-                    type="button"
-                    onClick={() => setOpenId(p.userId)}
-                    className={rowCls}
-                  >
-                    {body}
-                  </button>
-                ) : (
-                  <Link key={String(p.userId)} href={`/players/${p.userId}`} className={rowCls}>
-                    {body}
-                  </Link>
+                    <ChevronRight className="pointer-events-none h-4 w-4 shrink-0 text-faint" />
+                  </div>
                 );
               })}
             </div>
@@ -453,5 +479,42 @@ export default function PlayersPage() {
         onCancel={() => setRemoving(null)}
       />
     </div>
+  );
+}
+
+/**
+ * A label under a player's name. Set: a filled chip. Unset (admins only): an
+ * outlined "+ Guest" slot. Small to the eye, with a 44px tap area around it.
+ */
+function TagChip({
+  tag,
+  on,
+  saving,
+  onToggle,
+}: {
+  tag: PlayerTag;
+  on: boolean;
+  saving: boolean;
+  onToggle?: () => void;
+}) {
+  const word = PLAYER_TAG_COPY[tag];
+  const look = on
+    ? tag === "visitor"
+      ? "border-transparent bg-accent-soft text-accent-deep"
+      : "border-transparent bg-line text-ink"
+    : "border-line bg-surface text-muted";
+  const chip = `inline-flex h-5 items-center rounded-md border px-1.5 text-[11px] font-semibold leading-none ${look}`;
+  if (!onToggle) return <span className={chip}>{word}</span>;
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      aria-label={on ? `Remove ${word} tag` : `Tag as ${word}`}
+      disabled={saving}
+      onClick={onToggle}
+      className={`pointer-events-auto relative z-10 ${chip} transition-opacity before:absolute before:-inset-x-1 before:-inset-y-3 before:content-[''] active:scale-[0.96] disabled:opacity-50`}
+    >
+      {on ? word : `+ ${word}`}
+    </button>
   );
 }
