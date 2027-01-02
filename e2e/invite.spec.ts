@@ -74,7 +74,9 @@ test("a new player joins by link and lands on Home, and the admin sees New", asy
   const adminPage = await ctx.newPage();
   await loginAs(adminPage, "otherOrganiser", ORG_B);
   await open(adminPage, "/players");
-  const row = adminPage.getByRole("button", { name: /^Link Player/ });
+  const row = adminPage.locator("div.relative", {
+    has: adminPage.getByRole("button", { name: "Link Player", exact: true }),
+  });
   await expect(adminPage.getByText("Link Player")).toBeVisible();
   await expect(row.getByText("New")).toBeVisible();
   await adminPage.screenshot({ path: `${shots}/invite-players-new.png` });

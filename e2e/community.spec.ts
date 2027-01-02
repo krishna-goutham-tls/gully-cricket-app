@@ -207,19 +207,30 @@ async function orgAAdmin() {
   return { token, orgId, id };
 }
 
-test("players show full names; an admin tags in 2 taps from a sheet", async ({ page }, info) => {
+test("players show full names; an admin tags in 1 tap on the list", async ({ page }, info) => {
   const { token, orgId, id } = await orgAAdmin();
   await loginAs(page, "organiser", ORG_A);
   try {
     await open(page, "/players");
-    const row = page.getByRole("button", { name: /^E2E Player/ });
+    const rowOf = (name: string) =>
+      page.locator("div.relative", { has: page.getByRole("button", { name, exact: true }) });
+    const row = rowOf("E2E Player");
     await expect(row).toBeVisible();
-    await expect(row.getByText("+ Tag")).toBeVisible();
-    await expect(page.getByRole("button", { name: /^E2E Junior/ }).getByText("Junior", { exact: true })).toBeVisible();
-    await page.screenshot({ path: `e2e/out/shots/${info.project.name}/players-list.png` });
+    await expect(row.getByRole("button", { name: "Tag as Junior" })).toBeVisible();
+    await expect(row.getByRole("button", { name: "Tag as Guest" })).toBeVisible();
+    await expect(rowOf("E2E Junior").getByRole("button", { name: "Remove Junior tag" })).toBeVisible();
     await noSidewaysScroll(page);
 
-    await row.click();
+    // One tap on the chip tags in place; the sheet does not open.
+    await row.getByRole("button", { name: "Tag as Junior" }).click();
+    await expect(row.getByRole("button", { name: "Remove Junior tag" })).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.screenshot({ path: `e2e/out/shots/${info.project.name}/players-list.png` });
+    await row.getByRole("button", { name: "Remove Junior tag" }).click();
+    await expect(row.getByRole("button", { name: "Tag as Junior" })).toBeVisible();
+
+    // The rest of the row still opens the sheet.
+    await row.getByRole("button", { name: "E2E Player", exact: true }).click();
     const sheet = page.getByRole("dialog", { name: "E2E Player" });
     await sheet.getByRole("switch", { name: "Junior" }).click();
     await expect(sheet.getByRole("switch", { name: "Junior" })).toBeChecked();
@@ -228,10 +239,9 @@ test("players show full names; an admin tags in 2 taps from a sheet", async ({ p
     await sheet.getByRole("switch", { name: "Junior" }).click();
     await expect(sheet.getByRole("switch", { name: "Admin" })).toBeEnabled();
     await sheet.getByRole("button", { name: "Close" }).click();
-    await expect(row.getByText("+ Tag")).toBeVisible();
 
     // A guest has no Admin switch.
-    await page.getByRole("button", { name: /^E2E Added Nophone/ }).click();
+    await page.getByRole("button", { name: "E2E Added Nophone", exact: true }).click();
     await expect(page.getByRole("dialog").getByRole("switch", { name: "Admin" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Rename player" })).toBeVisible();
   } finally {
