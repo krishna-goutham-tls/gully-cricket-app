@@ -92,7 +92,16 @@ describe("invite link", () => {
   test("a player waiting on an old approval comes in through the link", async () => {
     const { t, orgId, code } = await setup();
     const other = await person(t, "Waiting Long");
-    await t.mutation(api.orgs.requestJoin, { token: other.token, orgId });
+    // The old join search left rows like this one behind.
+    await t.run((ctx) =>
+      ctx.db.insert("orgMembers", {
+        orgId,
+        userId: other.userId,
+        status: "pending",
+        roles: ["player"],
+        requestedAt: Date.now(),
+      }),
+    );
     await t.mutation(api.orgs.joinByInvite, { token: other.token, code });
     expect((await rowOf(t, orgId, other.userId))!.status).toBe("active");
   });

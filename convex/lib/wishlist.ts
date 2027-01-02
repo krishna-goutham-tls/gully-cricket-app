@@ -1,9 +1,8 @@
 /**
  * The wishlist vocabulary, in one place.
  *
- * Imported by BOTH the Convex mutations and the board UI on purpose — same
- * reason as `lib/access.ts`. A label edited on only one side would start
- * failing submissions silently.
+ * Imported by BOTH the Convex mutations and the board UI on purpose. A label
+ * edited on only one side would start failing submissions silently.
  *
  * Categories are named the way a player says them out loud, not after the
  * module they touch. "My numbers", not "stats read-model".
