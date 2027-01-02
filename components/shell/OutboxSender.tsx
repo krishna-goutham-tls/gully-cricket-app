@@ -3,10 +3,10 @@
 import { useAuth } from "@/components/providers/AuthProvider";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
-import { isCreaseRefusal } from "@/lib/ballOutbox";
 import { getOutbox, updateOutbox, useOutboxVersion, waitingMatchIds } from "@/lib/outboxStore";
 import { errorMessage } from "@/lib/utils";
 import { useMutation } from "convex/react";
+import { ConvexError } from "convex/values";
 import { useEffect } from "react";
 
 /**
@@ -50,8 +50,15 @@ export function OutboxSender() {
         })
         .catch((e) => {
           const now = getOutbox(matchId);
-          const reason = errorMessage(e, "That ball didn’t register");
-          if (!isCreaseRefusal(reason)) {
+          // recordBall sends every refusal about the ball as a ConvexError
+          // (kind "refused"). Anything else is a lost session or the server.
+          const data =
+            e instanceof ConvexError ? (e.data as { kind?: string; message?: string }) : null;
+          const refused = data?.kind === "refused";
+          const reason = refused && data?.message
+            ? data.message
+            : errorMessage(e, "That ball didn’t register");
+          if (!refused) {
             // Keep every ball; the scorer retries from the pad.
             updateOutbox(matchId, {
               inFlight: null,

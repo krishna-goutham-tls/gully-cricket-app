@@ -457,6 +457,11 @@ export default defineSchema({
 
   innings: defineTable({
     matchId: v.id("matches"),
+    /**
+     * Phone ids of balls taken back with undo (the last 50). A phone that
+     * still holds such a ball and sends it again must not bring it back.
+     */
+    undoneClientBallIds: v.optional(v.array(v.string())),
     inningsNo: v.number(),
     battingSide: side,
     totalRuns: v.number(),

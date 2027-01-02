@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { mutation, query, MutationCtx, QueryCtx } from "./_generated/server";
 import { Id, Doc } from "./_generated/dataModel";
 import { getActiveMembership, getUserBySessionToken } from "./lib/session";
@@ -1054,6 +1054,10 @@ export const recordBall = mutation({
   },
   handler: async (ctx, args) => {
     const { user, match } = await requireCanScore(ctx, args.token, args.matchId);
+    // Every refusal past the sign-in check is about this ball and the crease.
+    // A ConvexError keeps its message on prod (a plain Error arrives as
+    // "Server Error"), so the phone's outbox can tell it from a lost session.
+    try {
 
     // The phone's outbox sends again after a reload or a lost signal. One
     // indexed read; a repeat changes nothing, whatever happened since.
@@ -1079,6 +1083,10 @@ export const recordBall = mutation({
     }
 
     const innings = await ctx.db.get(live.currentInningsId);
+    // A ball taken back with undo stays taken back, whoever sends it again.
+    if (clientBallId && innings?.undoneClientBallIds?.includes(clientBallId)) {
+      return { duplicate: true as const, undone: true as const };
+    }
     if (!innings || innings.status !== "in_progress") {
       throw new Error("Innings not in progress");
     }
@@ -1268,6 +1276,13 @@ export const recordBall = mutation({
     }
 
     return { ballId, ...result };
+    } catch (e) {
+      if (e instanceof ConvexError) throw e;
+      throw new ConvexError({
+        kind: "refused" as const,
+        message: e instanceof Error ? e.message : "That ball didn’t register",
+      });
+    }
   },
 });
 
@@ -1778,6 +1793,14 @@ export const undoLastBall = mutation({
 
     // Wipe human picks so pure recompute rebuilds from remaining log
     await ctx.db.patch(innings._id, {
+      ...(last.clientBallId
+        ? {
+            undoneClientBallIds: [
+              ...(innings.undoneClientBallIds ?? []),
+              last.clientBallId,
+            ].slice(-50),
+          }
+        : {}),
       currentStrikerId: undefined,
       currentNonStrikerId: undefined,
       currentBowlerId: undefined,

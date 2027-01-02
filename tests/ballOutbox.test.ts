@@ -48,3 +48,14 @@ describe("outbox prediction", () => {
     expect(p).toMatchObject({ strikerId: "A", nonStrikerId: null, mustWait: true });
   });
 });
+
+test("each batter is held to their own ball limit", () => {
+  // Striker: a regular with 12; non-striker: a common player with 6, on 5.
+  const q: ServerCrease = {
+    ...base,
+    strikerQuota: { faced: 2, cap: 12 },
+    nonStrikerQuota: { faced: 5, cap: 6 },
+  };
+  expect(predictCrease(q, [runs(1)]).mustWait).toBe(false);
+  expect(predictCrease(q, [runs(1), runs(0)]).mustWait).toBe(true);
+});

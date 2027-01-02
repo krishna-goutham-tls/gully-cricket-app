@@ -134,10 +134,17 @@ export function predictCrease(server: ServerCrease, waiting: OutboxBallArgs[]): 
   let overBalls = server.ballsThisOver;
   let striker = server.strikerId ?? null;
   let non = server.nonStrikerId ?? null;
+  // Each batter's own limit: a common player's can differ from a regular's.
   const faced = new Map<string, number>();
-  if (server.strikerId && server.strikerQuota) faced.set(server.strikerId, server.strikerQuota.faced);
-  if (server.nonStrikerId && server.nonStrikerQuota) faced.set(server.nonStrikerId, server.nonStrikerQuota.faced);
-  const cap = server.strikerQuota?.cap ?? server.nonStrikerQuota?.cap;
+  const capOf = new Map<string, number>();
+  if (server.strikerId && server.strikerQuota) {
+    faced.set(server.strikerId, server.strikerQuota.faced);
+    capOf.set(server.strikerId, server.strikerQuota.cap);
+  }
+  if (server.nonStrikerId && server.nonStrikerQuota) {
+    faced.set(server.nonStrikerId, server.nonStrikerQuota.faced);
+    capOf.set(server.nonStrikerId, server.nonStrikerQuota.cap);
+  }
   let mustWait = false;
 
   for (const a of waiting) {
@@ -171,25 +178,15 @@ export function predictCrease(server: ServerCrease, waiting: OutboxBallArgs[]): 
   if (server.target != null && totalRuns >= server.target) mustWait = true;
   // Only a limit the waiting balls reach: one the server already knows about
   // is its call (the spare-balls pot may still cover the batter).
-  if (cap !== undefined) {
+  {
     const before = new Map<string, number>();
     if (server.strikerId && server.strikerQuota) before.set(server.strikerId, server.strikerQuota.faced);
     if (server.nonStrikerId && server.nonStrikerQuota) before.set(server.nonStrikerId, server.nonStrikerQuota.faced);
     faced.forEach((n, id) => {
-      if (n >= cap && n > (before.get(id) ?? 0)) mustWait = true;
+      const cap = capOf.get(id);
+      if (cap !== undefined && n >= cap && n > (before.get(id) ?? 0)) mustWait = true;
     });
   }
   if (waiting.length === 0) mustWait = false;
   return { totalRuns, wickets, legalBalls, strikerId: striker, nonStrikerId: non, mustWait };
-}
-
-/**
- * A refusal that means the crease moved on, so the balls behind this one were
- * tapped against a crease that never happened. Anything else (a lost session,
- * a server hiccup) keeps every ball and waits for the scorer to retry.
- */
-export function isCreaseRefusal(message: string): boolean {
-  return /score moved on|Pick a bowler|Pick the next batsman|Innings not in progress|No active innings|Match is not live|Batsmen not set|Bowler not set|retire them first|Player out must be|Fielder|Bye\/leg-bye|Byes\/leg-byes|Runs cannot|Runs off bat|Wide\/no-ball must|Wicket type required|Player out required/i.test(
-    message,
-  );
 }

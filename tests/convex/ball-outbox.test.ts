@@ -75,3 +75,24 @@ describe("a ball tapped against an older score", () => {
     expect(await score(t, token, matchId)).toEqual({ runs: 7, balls: 3 });
   });
 });
+
+describe("undo and a resent ball", () => {
+  test("a ball taken back with undo stays taken back when a phone sends it again", async () => {
+    const { t, token, matchId } = await start();
+    const inningsId = await t.run(async (ctx) => (await ctx.db.query("innings").first())!._id);
+    await t.mutation(api.scoring.recordBall, { token, matchId, runsBat: 4, clientBallId: "x", afterBall: `start:${inningsId}` });
+    await t.mutation(api.scoring.undoLastBall, { token, matchId });
+    const again = await t.mutation(api.scoring.recordBall, { token, matchId, runsBat: 4, clientBallId: "x", afterBall: `start:${inningsId}` });
+    expect(again).toMatchObject({ duplicate: true, undone: true });
+    expect(await score(t, token, matchId)).toEqual({ runs: 0, balls: 0 });
+  });
+
+  test("a refusal reaches the phone as a ConvexError with its reason", async () => {
+    const { t, token, matchId } = await start();
+    await t.mutation(api.scoring.recordBall, { token, matchId, runsBat: 1 });
+    const err = await t
+      .mutation(api.scoring.recordBall, { token, matchId, runsBat: 2, clientBallId: "y", afterBall: "not-the-last" })
+      .catch((e) => e);
+    expect(err.data).toMatchObject({ kind: "refused", message: expect.stringMatching(/score moved on/) });
+  });
+});

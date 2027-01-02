@@ -311,9 +311,11 @@ export default function ScorePage() {
     setTimeout(() => setPulse(null), 180);
     buzzBall(args.isWicket ? "wicket" : args.runsBat >= 4 ? "boundary" : "ball");
     const after = list.length > 0 ? list[list.length - 1].id : now.anchor;
+    const paused = getOutbox(String(matchId)).paused;
     updateOutbox(String(matchId), {
       list: [...list, { id: newBallId(), after, args, at: Date.now() }],
-      error: null,
+      // While sending is stopped, its message (and Try again) stays up.
+      ...(paused ? {} : { error: null }),
     });
   }
 
@@ -1297,9 +1299,9 @@ export default function ScorePage() {
           {error}
         </div>
       ) : null}
-      {box.error ? (
+      {box.error || box.paused ? (
         <div className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-2xl border border-danger/20 bg-danger-soft px-4 py-1 text-[13px] text-danger">
-          <span className="py-1.5">{box.error}</span>
+          <span className="py-1.5">{box.error ?? "Balls are kept on this phone."}</span>
           <button
             type="button"
             onClick={() => updateOutbox(String(matchId), { error: null, paused: false })}
