@@ -53,7 +53,7 @@ export default function VisitorsPage() {
             <ArrowLeft className="h-5 w-5" />
           </Link>
           <h1 className="min-w-0 flex-1 text-xl font-semibold leading-tight tracking-tight text-ink">
-            Visitors
+            Guests
           </h1>
         </div>
       </header>
@@ -73,7 +73,7 @@ export default function VisitorsPage() {
 
             <div className="overflow-hidden rounded-2xl border border-line bg-surface">
               <SwitchRow
-                label="Show visitors on Leaders"
+                label="Show guests on Leaders"
                 checked={features.visitorsOnLeaders}
                 disabled={busy}
                 onChange={(on) => void flip(on)}

@@ -28,7 +28,7 @@ on top of the ball log.
 Any active org member can create matches, score, and use Practice mode
 (Profile → Settings). An **admin** also approves PIN resets, sends the invite
 link, removes members, and runs the Community and Extra features groups in
-Settings: the name, admins, invite link, Visitors (show visitors on Leaders),
+Settings: the name, admins, invite link, Guests (show guests on Leaders; the tag is `visitor` in code),
 seasons, grounds, and the Series, Test matches, Impact players, Compare players, The Roast
 and junior board switches. The platform owner (`users.isPlatformAdmin`) also sees All
 communities on `/admin`, where a community can be closed or opened again.
@@ -217,9 +217,9 @@ numbers do not get a new tab by default.
   two-level board — a new discipline tab is a last resort, not a first
   home for a career stat.
 - **Prefer reading over configuring.** Defaults should match how the group
-  already argues. Toggles are for the exception (Show visitors on Leaders),
+  already argues. Toggles are for the exception (Show guests on Leaders),
   not for the main number.
 - **Copy names the thing people say.** Win–loss, not "attribution rate".
-  Visitor, not "uncredited walk-on".
+  Guest, not "uncredited walk-on".
 
 If a proposed UI needs a legend to be understood, it is the wrong UI.

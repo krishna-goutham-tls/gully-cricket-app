@@ -26,6 +26,15 @@ body {
   background: #faf8f4;
 }
 
+/* No rubber-band bounce in the installed app: on iPhone it drags the fixed
+   tab bar with the page. Only there, so the browser keeps pull-to-refresh. */
+@media (display-mode: standalone) {
+  html,
+  body {
+    overscroll-behavior-y: none;
+  }
+}
+
 body {
   font-family: var(--font-sans), system-ui, sans-serif;
   text-rendering: optimizeLegibility;

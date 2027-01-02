@@ -48,7 +48,7 @@ test("an admin reaches Settings from Profile and sees all 3 groups", async ({ pa
     for (const row of ["Invite link", "Grounds"]) {
       await expect(page.getByRole("button", { name: row })).toBeVisible();
     }
-    await expect(page.getByRole("link", { name: "Visitors" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Guests" })).toBeVisible();
     await expect(page.getByText("Seasons", { exact: true })).toBeVisible();
     await expect(page.getByRole("switch", { name: "Series" })).toBeChecked();
     await expect(page.getByRole("switch", { name: "Test matches" })).not.toBeChecked();
@@ -233,7 +233,7 @@ test("players show full names; an admin tags in 2 taps from a sheet", async ({ p
     // A guest has no Admin switch.
     await page.getByRole("button", { name: /^E2E Added Nophone/ }).click();
     await expect(page.getByRole("dialog").getByRole("switch", { name: "Admin" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Rename guest" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Rename player" })).toBeVisible();
   } finally {
     const players = await client().query(api.players.listOrgPlayers, { token, orgId });
     const me = players.find((p: { userId: string }) => p.userId === id("E2E Player"));

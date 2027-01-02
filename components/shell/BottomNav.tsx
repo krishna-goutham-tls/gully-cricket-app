@@ -47,7 +47,7 @@ export function BottomNav() {
   const waiting = pending?.total ?? 0;
 
   return (
-    <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 backdrop-blur-md">
+    <nav className="safe-bottom fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface">
       <div className="mx-auto flex max-w-md items-stretch justify-around px-1 pb-1 pt-1.5">
         {items
           .filter((item) => item.href !== "/tournaments" || features.series)

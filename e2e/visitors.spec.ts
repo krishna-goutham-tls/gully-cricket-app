@@ -51,7 +51,7 @@ test("the create screen asks only for the community name", async ({ page }, info
   convexRun("e2e:forgetOrg", { orgId: made.orgId });
 });
 
-test("the Visitors switch shows and hides a visitor on Leaders", async ({ page }, info) => {
+test("the Guests switch shows and hides a guest on Leaders", async ({ page }, info) => {
   const shots = `e2e/out/shots/${info.project.name}`;
   const { token, orgId } = await loginAs(page, "organiser", ORG_A);
   await setShown(token, orgId, false);
@@ -68,13 +68,13 @@ test("the Visitors switch shows and hides a visitor on Leaders", async ({ page }
     await page.screenshot({ path: `${shots}/leaders.png`, fullPage: true });
 
     await open(page, "/settings");
-    await expect(page.getByRole("link", { name: "Visitors" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Guests" })).toBeVisible();
     await expect(page.getByText("Seniors against juniors")).toHaveCount(0);
     await page.screenshot({ path: `${shots}/community.png`, fullPage: true });
-    await page.getByRole("link", { name: "Visitors" }).click();
+    await page.getByRole("link", { name: "Guests" }).click();
     await expect(page).toHaveURL(/\/community\/visitors$/);
 
-    const toggle = page.getByRole("switch", { name: "Show visitors on Leaders" });
+    const toggle = page.getByRole("switch", { name: "Show guests on Leaders" });
     await expect(toggle).toHaveAttribute("aria-checked", "false");
     await expect(page.getByText("Seniors get no points off a Junior. The scorecard shows everything.")).toBeVisible();
     const href = (await page.getByRole("link", { name: "Change" }).getAttribute("href"))!;
@@ -88,8 +88,8 @@ test("the Visitors switch shows and hides a visitor on Leaders", async ({ page }
     await expect(board.getByText(visitor, { exact: true }).first()).toBeVisible();
 
     await open(page, "/community/visitors");
-    await page.getByRole("switch", { name: "Show visitors on Leaders" }).click();
-    await expect(page.getByRole("switch", { name: "Show visitors on Leaders" })).toHaveAttribute("aria-checked", "false");
+    await page.getByRole("switch", { name: "Show guests on Leaders" }).click();
+    await expect(page.getByRole("switch", { name: "Show guests on Leaders" })).toHaveAttribute("aria-checked", "false");
     board = await leaders(page);
     await expect(board.getByText(visitor, { exact: true })).toHaveCount(0);
   } finally {

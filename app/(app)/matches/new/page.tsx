@@ -392,7 +392,7 @@ export default function NewMatchPage() {
         list.includes(res.userId) ? list : [...list, res.userId],
       );
     } catch (e) {
-      setError(errorMessage(e, "Could not add guest"));
+      setError(errorMessage(e, "Could not add player"));
     } finally {
       setGuestBusy(false);
     }

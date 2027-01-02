@@ -1,6 +1,7 @@
 "use client";
 
 import { useAuth } from "@/components/providers/AuthProvider";
+import { StartSeasonButton } from "@/components/seasons/StartSeasonButton";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { TruncText } from "@/components/ui/TruncText";
 import { api } from "@/convex/_generated/api";
@@ -10,7 +11,7 @@ import { ArrowLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 
 export default function SeasonsPage() {
-  const { token, activeOrgId } = useAuth();
+  const { token, activeOrgId, isAdmin } = useAuth();
   const seasons = useQuery(
     api.seasons.list,
     token && activeOrgId ? { token, orgId: activeOrgId } : "skip",
@@ -34,6 +35,9 @@ export default function SeasonsPage() {
       </header>
 
       <main className="mx-auto max-w-md space-y-2 px-5 py-4">
+        {isAdmin && seasons && !seasons.some((s) => s.status === "active") ? (
+          <StartSeasonButton className="pb-2" />
+        ) : null}
         {seasons === undefined ? (
           <div className="space-y-2">
             {[0, 1].map((i) => (
@@ -53,7 +57,11 @@ export default function SeasonsPage() {
         ) : seasons.length === 0 ? (
           <EmptyState
             title="No seasons yet"
-            body="Start one from Home. All-time stays."
+            body={
+              isAdmin
+                ? "A season gives the community its own caps and cards. All-time stays."
+                : "An admin starts one. All-time stays."
+            }
           />
         ) : (
           seasons.map((s) => (

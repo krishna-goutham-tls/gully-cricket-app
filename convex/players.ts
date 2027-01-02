@@ -13,7 +13,7 @@ import {
   type PlayerTag,
 } from "./lib/playerLabel";
 
-const ADMIN_NO_TAG = "An admin cannot be a junior or a visitor. Remove admin first.";
+const ADMIN_NO_TAG = "An admin cannot be a junior or a guest. Remove admin first.";
 
 /**
  * Quick-add a guest player to the org pool. Guests have no PIN; if a phone

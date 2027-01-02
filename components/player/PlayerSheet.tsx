@@ -90,7 +90,7 @@ export function PlayerSheet({
           {renaming ? (
             <div className="min-w-0 flex-1 space-y-2">
               <Input
-                label="Guest name"
+                label="Name"
                 value={name}
                 maxLength={40}
                 autoFocus
@@ -122,7 +122,7 @@ export function PlayerSheet({
           {!renaming && canRename ? (
             <button
               type="button"
-              aria-label="Rename guest"
+              aria-label="Rename player"
               onClick={() => {
                 setName(player.displayName);
                 setRenaming(true);
@@ -162,7 +162,7 @@ export function PlayerSheet({
                 }
               />
               <SwitchRow
-                label="Visitor"
+                label="Guest"
                 checked={player.playerTags.includes("visitor")}
                 disabled={busy}
                 onChange={() =>
@@ -174,7 +174,7 @@ export function PlayerSheet({
           {showAdmin ? (
             <SwitchRow
               label="Admin"
-              line={tagged ? "Juniors and visitors cannot be admin" : undefined}
+              line={tagged ? "Juniors and guests cannot be admin" : undefined}
               checked={player.isAdmin}
               disabled={busy || (tagged && !player.isAdmin)}
               onChange={(on) =>
