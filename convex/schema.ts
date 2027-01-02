@@ -457,6 +457,11 @@ export default defineSchema({
 
   innings: defineTable({
     matchId: v.id("matches"),
+    /**
+     * Phone ids of balls taken back with undo (the last 50). A phone that
+     * still holds such a ball and sends it again must not bring it back.
+     */
+    undoneClientBallIds: v.optional(v.array(v.string())),
     inningsNo: v.number(),
     battingSide: side,
     totalRuns: v.number(),
@@ -504,12 +509,19 @@ export default defineSchema({
     fielderId: v.optional(v.id("users")),
     /** Retroactive tag: a catch was put down off this delivery. Never changes the score. */
     droppedById: v.optional(v.id("users")),
+    /**
+     * Made by the scorer's phone when the ball was tapped. The phone keeps a
+     * ball in its outbox until the server has it, and may send it again after
+     * a reload or a lost signal; this id lets the server skip a repeat.
+     */
+    clientBallId: v.optional(v.string()),
     createdBy: v.id("users"),
     createdAt: v.number(),
   })
     .index("by_innings", ["inningsId"])
     .index("by_innings_seq", ["inningsId", "sequence"])
-    .index("by_match", ["matchId"]),
+    .index("by_match", ["matchId"])
+    .index("by_client_ball", ["clientBallId"]),
 
   /**
    * Stat stamps: the ball log of one completed match, folded once per player.

@@ -16,6 +16,15 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { api } from "@/convex/_generated/api";
 import { Id } from "@/convex/_generated/dataModel";
 import { buzzBall } from "@/lib/haptics";
+import {
+  chipOf,
+  newBallId,
+  predictCrease,
+  type OutboxBallArgs,
+  type ServerCrease,
+} from "@/lib/ballOutbox";
+import { getOutbox, updateOutbox, useOutbox } from "@/lib/outboxStore";
+import { legalBallToOverText } from "@/convex/lib/scoring";
 import { formatBg, formatKind } from "@/lib/formatColor";
 import { matchBoardLabel, matchBoardLine } from "@/lib/matchBoard";
 import { useWakeLock } from "@/lib/useWakeLock";
@@ -107,11 +116,12 @@ function OverTracker({
   current: BallChip[];
   prev: BallChip[];
   ballsPerOver: number;
-  /** Shown outlined until the server's copy of the ball replaces it. */
-  pending: PendingBall | null;
+  /** Shown outlined until the server's copy of each ball replaces it. */
+  pending: PendingBall[];
 }) {
   const legalSoFar =
-    current.filter((b) => b.isLegal).length + (pending?.isLegal ? 1 : 0);
+    current.filter((b) => b.isLegal).length +
+    pending.filter((b) => b.isLegal).length;
   const placeholders = Math.max(0, ballsPerOver - legalSoFar);
   return (
     <div className="mt-4 flex flex-col items-center gap-1.5">
@@ -142,14 +152,15 @@ function OverTracker({
             {ballLabel(b)}
           </span>
         ))}
-        {pending ? (
+        {pending.map((b, i) => (
           <span
+            key={`pending-${i}`}
             aria-label="Sending"
             className="tabular flex h-7 min-w-7 items-center justify-center rounded-full border border-dashed border-bg/70 px-2 text-[11px] font-semibold text-bg/70"
           >
-            {ballLabel(pending)}
+            {ballLabel(b)}
           </span>
-        ) : null}
+        ))}
         {Array.from({ length: placeholders }, (_, i) => (
           <span
             key={`slot-${i}`}
@@ -174,7 +185,6 @@ export default function ScorePage() {
   );
   const setPlayerSides = useMutation(api.matches.setPlayerSides);
   const addGuest = useMutation(api.players.addGuest);
-  const recordBall = useMutation(api.scoring.recordBall);
   const undoLastBall = useMutation(api.scoring.undoLastBall);
   const setBowler = useMutation(api.scoring.setBowler);
   const changeOpener = useMutation(api.scoring.changeOpener);
@@ -198,6 +208,13 @@ export default function ScorePage() {
   // from sending two balls against one server state.
   const inFlight = useRef(false);
   const [pendingBall, setPendingBall] = useState<PendingBall | null>(null);
+  // Balls tapped but not yet on the server, oldest first. Saved on the phone;
+  // `OutboxSender` in the app layout sends them.
+  const box = useOutbox(String(matchId));
+  const outbox = box.list;
+  // What the server says now, kept fresh each render, so a tap reads it at
+  // the moment of the tap (two taps in one frame see the first one's ball).
+  const creaseRef = useRef<{ crease: ServerCrease; anchor: string; locked: boolean } | null>(null);
   const [pulse, setPulse] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pickStriker, setPickStriker] = useState<string | null>(null);
@@ -278,6 +295,40 @@ export default function ScorePage() {
     }
   }
 
+  /**
+   * A ball never waits for the server: it goes into the outbox and shows at
+   * once. The pad waits only when the next tap needs the server's decision
+   * (see `predictCrease`). Checked here against the outbox as it is now, not
+   * as the last render saw it, so a double tap cannot slip past an over end.
+   */
+  function enqueue(label: string, args: OutboxBallArgs) {
+    const now = creaseRef.current;
+    if (!token || !now || now.locked) return;
+    const list = getOutbox(String(matchId)).list;
+    if (predictCrease(now.crease, list.map((b) => b.args)).mustWait) return;
+    setError(null);
+    setPulse(label);
+    setTimeout(() => setPulse(null), 180);
+    buzzBall(args.isWicket ? "wicket" : args.runsBat >= 4 ? "boundary" : "ball");
+    const after = list.length > 0 ? list[list.length - 1].id : now.anchor;
+    const paused = getOutbox(String(matchId)).paused;
+    updateOutbox(String(matchId), {
+      list: [...list, { id: newBallId(), after, args, at: Date.now() }],
+      // While sending is stopped, its message (and Try again) stays up.
+      ...(paused ? {} : { error: null }),
+    });
+  }
+
+  /** Takes back the last waiting ball, unless it is already on its way. */
+  function undoWaiting() {
+    const s = getOutbox(String(matchId));
+    const last = s.list[s.list.length - 1];
+    if (!last || last.id === s.inFlight) return;
+    setPulse("undo");
+    setTimeout(() => setPulse(null), 180);
+    updateOutbox(String(matchId), { list: s.list.slice(0, -1) });
+  }
+
   function openSquad() {
     setSquadError(null);
     setSheet({ kind: "squad" });
@@ -330,11 +381,7 @@ export default function ScorePage() {
 
   async function sendRuns(runs: number) {
     if (!token) return;
-    await tap(
-      String(runs),
-      () => recordBall({ token, matchId, runsBat: runs, extrasRuns: 0 }),
-      { runsBat: runs, extrasRuns: 0, isWicket: false, isLegal: true },
-    );
+    enqueue(String(runs), { runsBat: runs, extrasRuns: 0 });
   }
 
   // Sheets close on the tap, not on the server's answer, so the pending chip
@@ -343,70 +390,19 @@ export default function ScorePage() {
   async function sendWide(ran: number) {
     if (!token) return;
     setSheet(null);
-    await tap(
-      "wide",
-      () =>
-        recordBall({
-          token,
-          matchId,
-          runsBat: 0,
-          extrasType: "wide",
-          extrasRuns: 1 + ran,
-        }),
-      {
-        runsBat: 0,
-        extrasType: "wide",
-        extrasRuns: 1 + ran,
-        isWicket: false,
-        isLegal: false,
-      },
-    );
+    enqueue("wide", { runsBat: 0, extrasType: "wide", extrasRuns: 1 + ran });
   }
 
   async function sendNoBall(runsBat: number) {
     if (!token) return;
     setSheet(null);
-    await tap(
-      "noball",
-      () =>
-        recordBall({
-          token,
-          matchId,
-          runsBat,
-          extrasType: "noball",
-          extrasRuns: 1,
-        }),
-      {
-        runsBat,
-        extrasType: "noball",
-        extrasRuns: 1,
-        isWicket: false,
-        isLegal: false,
-      },
-    );
+    enqueue("noball", { runsBat, extrasType: "noball", extrasRuns: 1 });
   }
 
   async function sendByeLb(type: "bye" | "legbye", runs: number) {
     if (!token) return;
     setSheet(null);
-    await tap(
-      type,
-      () =>
-        recordBall({
-          token,
-          matchId,
-          runsBat: 0,
-          extrasType: type,
-          extrasRuns: runs,
-        }),
-      {
-        runsBat: 0,
-        extrasType: type,
-        extrasRuns: runs,
-        isWicket: false,
-        isLegal: true,
-      },
-    );
+    enqueue(type, { runsBat: 0, extrasType: type, extrasRuns: runs });
   }
 
   async function sendWicket() {
@@ -416,29 +412,14 @@ export default function ScorePage() {
       wicketType === "runout" ||
       wicketType === "stumped";
     setSheet(null);
-    await tap(
-      "W",
-      () =>
-        recordBall({
-          token,
-          matchId,
-          runsBat: 0,
-          extrasRuns: 0,
-          isWicket: true,
-          wicketType: wicketType as
-            | "bowled"
-            | "caught"
-            | "lbw"
-            | "runout"
-            | "stumped"
-            | "hitwicket"
-            | "other",
-          playerOutId: playerOutId as Id<"users">,
-          fielderId:
-            needsFielder && fielderId ? (fielderId as Id<"users">) : undefined,
-        }),
-      { runsBat: 0, extrasRuns: 0, isWicket: true, isLegal: true },
-    );
+    enqueue("W", {
+      runsBat: 0,
+      extrasRuns: 0,
+      isWicket: true,
+      wicketType: wicketType as OutboxBallArgs["wicketType"],
+      playerOutId,
+      fielderId: needsFielder && fielderId ? fielderId : undefined,
+    });
     setPlayerOutId(null);
     setFielderId(null);
   }
@@ -760,14 +741,81 @@ export default function ScorePage() {
     );
   }
 
-  const live = state.live;
-  if (!live) {
+  const serverLive = state.live;
+  if (!serverLive) {
     return (
       <div className="px-5 py-8">
         <EmptyState title="Waiting for live state" />
       </div>
     );
   }
+
+  // The crease as it will be once the waiting balls land: score, overs and
+  // who is on strike. The server stays the record; this is what the pad shows.
+  const waitingBalls = outbox.map((b) => b.args);
+  const waiting = waitingBalls.length > 0;
+  const predicted = predictCrease(
+    {
+      totalRuns: serverLive.totalRuns,
+      wickets: serverLive.wickets,
+      legalBalls: serverLive.legalBalls,
+      ballsThisOver: serverLive.ballsThisOver,
+      ballsPerOver: state.ruleSnapshot.ballsPerOver,
+      target: serverLive.target,
+      strikerId: serverLive.striker ? String(serverLive.striker.userId) : null,
+      nonStrikerId: serverLive.nonStriker ? String(serverLive.nonStriker.userId) : null,
+      strikerQuota: serverLive.strikerQuota,
+      nonStrikerQuota: serverLive.nonStrikerQuota,
+    },
+    waitingBalls,
+  );
+  {
+    const last = serverLive.lastBalls[serverLive.lastBalls.length - 1];
+    creaseRef.current = {
+      crease: {
+        totalRuns: serverLive.totalRuns,
+        wickets: serverLive.wickets,
+        legalBalls: serverLive.legalBalls,
+        ballsThisOver: serverLive.ballsThisOver,
+        ballsPerOver: state.ruleSnapshot.ballsPerOver,
+        target: serverLive.target,
+        strikerId: serverLive.striker ? String(serverLive.striker.userId) : null,
+        nonStrikerId: serverLive.nonStriker ? String(serverLive.nonStriker.userId) : null,
+        strikerQuota: serverLive.strikerQuota,
+        nonStrikerQuota: serverLive.nonStrikerQuota,
+      },
+      anchor: last ? String(last._id) : `start:${serverLive.currentInningsId}`,
+      locked: serverLive.needBowler || serverLive.needBatsman || serverLive.needRetire || busy,
+    };
+  }
+  const swapped =
+    waiting &&
+    !!serverLive.nonStriker &&
+    predicted.strikerId === String(serverLive.nonStriker.userId);
+  const live = !waiting
+    ? serverLive
+    : {
+        ...serverLive,
+        totalRuns: predicted.totalRuns,
+        wickets: predicted.wickets,
+        oversText: legalBallToOverText(predicted.legalBalls, state.ruleSnapshot.ballsPerOver),
+        ...(swapped
+          ? {
+              striker: serverLive.nonStriker,
+              nonStriker: serverLive.striker,
+              strikerQuota: serverLive.nonStrikerQuota,
+              nonStrikerQuota: serverLive.strikerQuota,
+              figures: {
+                ...serverLive.figures,
+                striker: serverLive.figures.nonStriker,
+                nonStriker: serverLive.figures.striker,
+              },
+            }
+          : {}),
+      };
+  const pendingChips = outbox.map((b) => chipOf(b.args));
+  // Undo takes back a ball still waiting, unless it is already on its way.
+  const canUndoWaiting = outbox.length > (box.inFlight === outbox[0]?.id ? 1 : 0);
 
   const lastMan =
     !solo &&
@@ -837,8 +885,10 @@ export default function ScorePage() {
       });
     return [...bowlingSide, ...battingSideHelpers];
   })();
-  const locked = live.needBowler || live.needBatsman || live.needRetire || busy;
+  const locked =
+    live.needBowler || live.needBatsman || live.needRetire || busy || predicted.mustWait;
   const canChangeBowler =
+    !waiting &&
     !live.needBowler &&
     !!live.bowler &&
     live.currentOverBalls.filter((b) => !b.isRetire).length === 0;
@@ -848,7 +898,7 @@ export default function ScorePage() {
   // Before the first ball of an innings (a retire counts as one) either
   // batter can still change: picked in a hurry, or someone else padded up.
   const canChangeOpeners =
-    live.lastBalls.length === 0 && !live.needBatsman && !!live.striker;
+    !waiting && live.lastBalls.length === 0 && !live.needBatsman && !!live.striker;
 
   const aggBat = state.innings
     .filter((i) => i.battingSide === live.battingSide)
@@ -972,10 +1022,16 @@ export default function ScorePage() {
       }
       onEndMatch={
         token
-          ? () =>
-              tap("end", async () => {
+          ? () => {
+              // Balls still sending would be refused once the match ends.
+              if (getOutbox(String(matchId)).list.length > 0) {
+                setError("Balls are still sending. End the match once they land.");
+                return;
+              }
+              void tap("end", async () => {
                 await endMatchNow({ token, matchId });
-              })
+              });
+            }
           : undefined
       }
       suppressTimeUp={confirmEndInnings}
@@ -1024,7 +1080,7 @@ export default function ScorePage() {
             </button>
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || waiting}
               onClick={() => setConfirmEndInnings(true)}
               className="-my-1 -mr-1 inline-flex min-h-11 items-center rounded-lg px-2 text-[11px] font-semibold uppercase tracking-wide text-bg/70 active:bg-white/10 hover:bg-white/10"
             >
@@ -1233,7 +1289,7 @@ export default function ScorePage() {
           current={live.currentOverBalls}
           prev={live.prevOverBalls}
           ballsPerOver={state.ruleSnapshot.ballsPerOver}
-          pending={pendingBall}
+          pending={[...(pendingBall ? [pendingBall] : []), ...pendingChips]}
         />
       </header>
       <TestClockStatus />
@@ -1243,13 +1299,25 @@ export default function ScorePage() {
           {error}
         </div>
       ) : null}
+      {box.error || box.paused ? (
+        <div className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-2xl border border-danger/20 bg-danger-soft px-4 py-1 text-[13px] text-danger">
+          <span className="py-1.5">{box.error ?? "Balls are kept on this phone."}</span>
+          <button
+            type="button"
+            onClick={() => updateOutbox(String(matchId), { error: null, paused: false })}
+            className="-mr-2 min-h-11 shrink-0 rounded-xl px-2 font-semibold"
+          >
+            {box.paused ? "Try again" : "OK"}
+          </button>
+        </div>
+      ) : null}
 
       <div className="flex flex-1 flex-col justify-end px-3 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-3">
         <div className="mb-1 flex min-h-11 items-center justify-between gap-3">
-          <ConnectionChip sending={busy} />
+          <ConnectionChip sending={busy || waiting} waiting={outbox.length} />
           <button
             type="button"
-            disabled={live.needBowler || live.needBatsman || busy}
+            disabled={live.needBowler || live.needBatsman || busy || waiting}
             onClick={() => {
               setRetireTarget(live.striker ? String(live.striker.userId) : null);
               setSheet({ kind: "retire" });
@@ -1304,7 +1372,7 @@ export default function ScorePage() {
             small
             emphasis
             armed={!!state.lastBallDrop}
-            disabled={busy || live.lastBalls.length === 0}
+            disabled={busy || waiting || live.lastBalls.length === 0}
             onClick={() => {
               setDropId(
                 state.lastBallDrop ? String(state.lastBallDrop.byId) : null,
@@ -1327,15 +1395,21 @@ export default function ScorePage() {
           />
           <PadKey
             label={<Undo2 className="h-5 w-5" />}
-            disabled={busy || live.lastBalls.length === 0}
+            disabled={
+              busy || (waiting ? !canUndoWaiting : live.lastBalls.length === 0)
+            }
             active={pulse === "undo"}
             className="col-span-2"
-            onClick={() =>
-              tap("undo", async () => {
+            onClick={() => {
+              if (waiting) {
+                undoWaiting();
+                return;
+              }
+              void tap("undo", async () => {
                 if (!token) return;
                 await undoLastBall({ token, matchId });
-              })
-            }
+              });
+            }}
           />
         </div>
       </div>

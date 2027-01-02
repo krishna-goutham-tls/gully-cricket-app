@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { mutation, query, MutationCtx, QueryCtx } from "./_generated/server";
 import { Id, Doc } from "./_generated/dataModel";
 import { getActiveMembership, getUserBySessionToken } from "./lib/session";
@@ -1043,9 +1043,35 @@ export const recordBall = mutation({
     playerOutId: v.optional(v.id("users")),
     fielderId: v.optional(v.id("users")),
     droppedById: v.optional(v.id("users")),
+    /** The phone's id for this ball. A ball already recorded is skipped. */
+    clientBallId: v.optional(v.string()),
+    /**
+     * The ball this one follows when the scorer tapped it: a ball id, the
+     * phone's id of the ball before it, or `start:<inningsId>`. A ball waiting
+     * on a phone while the score moved on is refused, not added on top.
+     */
+    afterBall: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const { user, match } = await requireCanScore(ctx, args.token, args.matchId);
+    // Every refusal past the sign-in check is about this ball and the crease.
+    // A ConvexError keeps its message on prod (a plain Error arrives as
+    // "Server Error"), so the phone's outbox can tell it from a lost session.
+    try {
+
+    // The phone's outbox sends again after a reload or a lost signal. One
+    // indexed read; a repeat changes nothing, whatever happened since.
+    const clientBallId = args.clientBallId?.slice(0, 64) || undefined;
+    if (clientBallId) {
+      const seen = await ctx.db
+        .query("balls")
+        .withIndex("by_client_ball", (q) => q.eq("clientBallId", clientBallId))
+        .first();
+      if (seen && String(seen.matchId) === String(match._id)) {
+        return { ballId: seen._id, duplicate: true as const };
+      }
+    }
+
     if (match.status !== "live") throw new Error("Match is not live");
 
     const live = await ctx.db
@@ -1057,6 +1083,10 @@ export const recordBall = mutation({
     }
 
     const innings = await ctx.db.get(live.currentInningsId);
+    // A ball taken back with undo stays taken back, whoever sends it again.
+    if (clientBallId && innings?.undoneClientBallIds?.includes(clientBallId)) {
+      return { duplicate: true as const, undone: true as const };
+    }
     if (!innings || innings.status !== "in_progress") {
       throw new Error("Innings not in progress");
     }
@@ -1169,6 +1199,14 @@ export const recordBall = mutation({
 
     const balls = await getBallsOrdered(ctx, innings._id);
 
+    if (args.afterBall !== undefined) {
+      const last = balls[balls.length - 1];
+      const follows = last
+        ? String(last._id) === args.afterBall || last.clientBallId === args.afterBall
+        : args.afterBall === `start:${innings._id}`;
+      if (!follows) throw new Error("The score moved on since this ball was tapped");
+    }
+
     // Batting quota: the striker may face this ball if he still has his own
     // quota, or the pot (balls forfeited by batters out early) can cover it.
     // Only when both are dry — and somebody else can actually come in — must
@@ -1206,6 +1244,7 @@ export const recordBall = mutation({
       playerOutId: event.playerOutId,
       fielderId,
       droppedById,
+      ...(clientBallId ? { clientBallId } : {}),
       createdBy: user._id,
       createdAt: Date.now(),
     });
@@ -1237,6 +1276,13 @@ export const recordBall = mutation({
     }
 
     return { ballId, ...result };
+    } catch (e) {
+      if (e instanceof ConvexError) throw e;
+      throw new ConvexError({
+        kind: "refused" as const,
+        message: e instanceof Error ? e.message : "That ball didn’t register",
+      });
+    }
   },
 });
 
@@ -1747,6 +1793,14 @@ export const undoLastBall = mutation({
 
     // Wipe human picks so pure recompute rebuilds from remaining log
     await ctx.db.patch(innings._id, {
+      ...(last.clientBallId
+        ? {
+            undoneClientBallIds: [
+              ...(innings.undoneClientBallIds ?? []),
+              last.clientBallId,
+            ].slice(-50),
+          }
+        : {}),
       currentStrikerId: undefined,
       currentNonStrikerId: undefined,
       currentBowlerId: undefined,
