@@ -308,6 +308,9 @@ async function buildDismissal(
       return bowler ? `hit wkt b ${bowler}` : "hit wicket";
     case "runout":
       return fielder ? `run out (${fielder})` : "run out";
+    case "other":
+      // Every out but a run out is the bowler's wicket; the card says whose.
+      return bowler ? `b ${bowler}` : "out";
     default:
       return "out";
   }
