@@ -1043,9 +1043,25 @@ export const recordBall = mutation({
     playerOutId: v.optional(v.id("users")),
     fielderId: v.optional(v.id("users")),
     droppedById: v.optional(v.id("users")),
+    /** The phone's id for this ball. A ball already recorded is skipped. */
+    clientBallId: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const { user, match } = await requireCanScore(ctx, args.token, args.matchId);
+
+    // The phone's outbox sends again after a reload or a lost signal. One
+    // indexed read; a repeat changes nothing, whatever happened since.
+    const clientBallId = args.clientBallId?.slice(0, 64) || undefined;
+    if (clientBallId) {
+      const seen = await ctx.db
+        .query("balls")
+        .withIndex("by_client_ball", (q) => q.eq("clientBallId", clientBallId))
+        .first();
+      if (seen && String(seen.matchId) === String(match._id)) {
+        return { ballId: seen._id, duplicate: true as const };
+      }
+    }
+
     if (match.status !== "live") throw new Error("Match is not live");
 
     const live = await ctx.db
@@ -1206,6 +1222,7 @@ export const recordBall = mutation({
       playerOutId: event.playerOutId,
       fielderId,
       droppedById,
+      ...(clientBallId ? { clientBallId } : {}),
       createdBy: user._id,
       createdAt: Date.now(),
     });

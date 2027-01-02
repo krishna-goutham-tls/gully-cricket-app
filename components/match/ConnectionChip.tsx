@@ -11,9 +11,10 @@ import { useEffect, useState } from "react";
  * sends them in order once it is back, so "Offline" is a status, not an error.
  *
  * `sending` is true while a scoring tap is in flight; the chip only speaks up
- * once that has taken longer than a normal round trip.
+ * once that has taken longer than a normal round trip. `waiting` is how many
+ * balls sit in the pad's outbox, so the scorer knows nothing is lost.
  */
-export function ConnectionChip({ sending }: { sending: boolean }) {
+export function ConnectionChip({ sending, waiting = 0 }: { sending: boolean; waiting?: number }) {
   const { isWebSocketConnected, hasEverConnected } = useConvexConnectionState();
   const disconnected = hasEverConnected && !isWebSocketConnected;
 
@@ -39,10 +40,15 @@ export function ConnectionChip({ sending }: { sending: boolean }) {
     return () => clearTimeout(t);
   }, [sending]);
 
+  const balls = `${waiting} ${waiting === 1 ? "ball" : "balls"}`;
   const text = offline
-    ? "Offline — balls will send when signal is back"
+    ? waiting > 0
+      ? `Offline · ${balls} will send when signal is back`
+      : "Offline — balls will send when signal is back"
     : slow
-      ? "Sending…"
+      ? waiting > 1
+        ? `Sending ${balls}…`
+        : "Sending…"
       : null;
 
   return (

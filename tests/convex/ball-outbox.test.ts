@@ -1,0 +1,60 @@
+import { describe, expect, test } from "vitest";
+import { api, community, newTest, person, type Person, type T } from "./fixtures";
+import type { Id } from "../../convex/_generated/dataModel";
+
+async function start() {
+  const t = newTest();
+  const people: Person[] = [];
+  for (const n of ["Asha", "Ravi", "Teja", "Kiran", "Meera"]) people.push(await person(t, n));
+  const [asha, ravi, teja, kiran, meera] = people;
+  const orgId = await community(t, asha, people.slice(1));
+  const token = asha.token;
+  const { matchId } = await t.mutation(api.matches.create, {
+    token,
+    orgId,
+    sideAPlayerIds: [asha.userId, ravi.userId, teja.userId],
+    sideBPlayerIds: [kiran.userId, meera.userId],
+    overs: 5,
+    oversPerPlayer: 2,
+  });
+  await t.mutation(api.scoring.setBattingFirst, { token, matchId, side: "A" });
+  await t.mutation(api.scoring.startInnings, {
+    token,
+    matchId,
+    strikerId: asha.userId,
+    nonStrikerId: ravi.userId,
+    openingBowlerId: kiran.userId,
+  });
+  return { t, token, matchId };
+}
+
+const score = async (t: T, token: string, matchId: Id<"matches">) => {
+  const s = await t.query(api.scoring.liveState, { token, matchId });
+  return { runs: s!.live!.totalRuns, balls: s!.live!.legalBalls };
+};
+
+describe("the phone's outbox sends a ball again", () => {
+  test("a ball sent twice with the same id counts once", async () => {
+    const { t, token, matchId } = await start();
+    await t.mutation(api.scoring.recordBall, { token, matchId, runsBat: 4, clientBallId: "phone-1" });
+    const again = await t.mutation(api.scoring.recordBall, { token, matchId, runsBat: 4, clientBallId: "phone-1" });
+    expect(again).toMatchObject({ duplicate: true });
+    expect(await score(t, token, matchId)).toEqual({ runs: 4, balls: 1 });
+  });
+
+  test("balls in order from the outbox all count, and a repeat of the first changes nothing", async () => {
+    const { t, token, matchId } = await start();
+    for (const [i, r] of [1, 2, 0].entries()) {
+      await t.mutation(api.scoring.recordBall, { token, matchId, runsBat: r, clientBallId: `b${i}` });
+    }
+    await t.mutation(api.scoring.recordBall, { token, matchId, runsBat: 1, clientBallId: "b0" });
+    expect(await score(t, token, matchId)).toEqual({ runs: 3, balls: 3 });
+  });
+
+  test("balls without an id still record as before", async () => {
+    const { t, token, matchId } = await start();
+    await t.mutation(api.scoring.recordBall, { token, matchId, runsBat: 1 });
+    await t.mutation(api.scoring.recordBall, { token, matchId, runsBat: 1 });
+    expect(await score(t, token, matchId)).toEqual({ runs: 2, balls: 2 });
+  });
+});
