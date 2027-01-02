@@ -1723,12 +1723,6 @@ async function impactHandler(
 export const impact = query({ args: impactArgs, handler: impactHandler });
 
 /**
- * The 2026-11-09 build called this board `mvp`. Kept for one release so an
- * app still on that build keeps working until it reloads. Remove after.
- */
-export const mvp = query({ args: impactArgs, handler: impactHandler });
-
-/**
  * True when a junior played on the other side. A common player is on both
  * sides, so everyone else in that match is on the other side from them.
  */

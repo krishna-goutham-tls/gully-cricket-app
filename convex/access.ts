@@ -8,7 +8,6 @@ import {
 } from "./_generated/server";
 import { Doc, Id } from "./_generated/dataModel";
 import { normalizePhone } from "./lib/phone";
-import { isGroupSize, isGroupType } from "./lib/access";
 import {
   getUserBySessionToken,
   requirePlatformAdmin,
@@ -34,57 +33,8 @@ function publicRequest(r: Doc<"accessRequests">) {
 }
 
 /**
- * The old landing-page form. No screen calls it since open sign-up
- * (2026-11-03); old phones may, until Phase 7 removes it. Unauthenticated by necessity — the person filling it
- * in has no account and must not get one from this call. It creates a request
- * and nothing else: no user, no org, no membership.
- *
- * Exactly one row per phone number, ever. A repeat submission (pending,
- * approved or dismissed) is answered as "already have it" rather than
- * stacking a second row, which keeps the queue honest and makes the endpoint
- * pointless to hammer. A dismissed number stays dismissed until Krishna flips
- * it back from the queue — resubmitting cannot launder a rejection.
- */
-export const submitRequest = mutation({
-  args: {
-    name: v.string(),
-    phone: v.string(),
-    groupType: v.optional(v.string()),
-    groupSize: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
-    const phone = normalizePhone(args.phone);
-    if (!phone) throw new Error("Enter a valid WhatsApp number");
-
-    // Anything not offered as a chip is junk or a stale client — drop it
-    // rather than storing free text that lands in the admin queue.
-    const groupType =
-      args.groupType && isGroupType(args.groupType) ? args.groupType : "";
-    const groupSize =
-      args.groupSize && isGroupSize(args.groupSize) ? args.groupSize : "";
-
-    const existing = await ctx.db
-      .query("accessRequests")
-      .withIndex("by_phone", (q) => q.eq("phone", phone))
-      .first();
-    if (existing) return { alreadyRequested: true };
-
-    await ctx.db.insert("accessRequests", {
-      name: args.name.trim().slice(0, 60),
-      phone,
-      groupType,
-      groupSize,
-      status: "pending",
-      requestedAt: Date.now(),
-    });
-
-    return { alreadyRequested: false };
-  },
-});
-
-/**
- * The old badge count. No screen calls it since open sign-up (2026-11-03);
- * it stays for old phones until Phase 7. Must never throw — a non-owner gets zero.
+ * How many old access requests still wait. The `/admin` page shows it as a
+ * link to `/admin/requests`. Must never throw — a non-owner gets zero.
  */
 export const pendingCount = query({
   args: { token: v.optional(v.string()) },
