@@ -5,6 +5,8 @@ import { useAuth } from "@/components/providers/AuthProvider";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { EndSeasonSheet } from "@/components/seasons/EndSeasonSheet";
+import { StartSeasonButton } from "@/components/seasons/StartSeasonButton";
 import {
   RECORD_MIN_BALLS,
   RECORD_MIN_INNINGS,
@@ -59,7 +61,8 @@ function inSeason(
 export default function SeasonPage() {
   const { id } = useParams<{ id: string }>();
   const seasonId = id as Id<"seasons">;
-  const { token, activeOrgId } = useAuth();
+  const { token, activeOrgId, activeOrg, isAdmin } = useAuth();
+  const [endOpen, setEndOpen] = useState(false);
   const season = useQuery(
     api.seasons.get,
     token && activeOrgId ? { token, orgId: activeOrgId, seasonId } : "skip",
@@ -79,6 +82,11 @@ export default function SeasonPage() {
         }
       : "skip",
   );
+
+  const featured =
+    activeOrg && "featuredSeason" in activeOrg ? activeOrg.featuredSeason : undefined;
+  // Undefined while loading: treat as running, so no Start button flashes.
+  const seasonRunning = featured === undefined || featured?.status === "active";
 
   const abandonMatch = useMutation(api.matches.abandon);
   const removeMatch = useMutation(api.matches.remove);
@@ -261,6 +269,19 @@ export default function SeasonPage() {
                 ? "Season cards"
                 : "Season cards so far"}
             </Button>
+            {isAdmin && season.status === "active" ? (
+              <Button
+                variant="secondary"
+                fullWidth
+                className="mt-2"
+                onClick={() => setEndOpen(true)}
+              >
+                End season
+              </Button>
+            ) : null}
+            {isAdmin && season.status === "complete" && !seasonRunning ? (
+              <StartSeasonButton className="mt-2" variant="secondary" />
+            ) : null}
           </div>
         ) : null}
 
@@ -321,6 +342,14 @@ export default function SeasonPage() {
           ))
         )}
       </main>
+
+      {season ? (
+        <EndSeasonSheet
+          open={endOpen}
+          seasonName={season.name}
+          onClose={() => setEndOpen(false)}
+        />
+      ) : null}
 
       <ConfirmDialog
         open={pending !== null}

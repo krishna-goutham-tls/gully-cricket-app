@@ -1,5 +1,6 @@
 "use client";
 
+import { EndSeasonSheet, nextSeasonLabel } from "@/components/seasons/EndSeasonSheet";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -513,15 +514,15 @@ function AdminGroups() {
 }
 
 /**
- * Start or end a season. Ending one locks the caps and opens the season cards.
- * Admin only on the server too (`seasons.start`, `seasons.end`).
+ * Start or end a season. Ending uses the same sheet as the season page: end
+ * and start the next in one step, or just end. Admin only on the server too
+ * (`seasons.start`, `seasons.end`, `seasons.rollover`).
  */
 function SeasonsRow() {
   const { token, activeOrgId, activeOrg } = useAuth();
-  const router = useRouter();
   const startSeason = useMutation(api.seasons.start);
-  const endSeason = useMutation(api.seasons.end);
-  const [pending, setPending] = useState<"start" | "end" | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [endOpen, setEndOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -529,27 +530,18 @@ function SeasonsRow() {
     activeOrg && "featuredSeason" in activeOrg ? activeOrg.featuredSeason : undefined;
   const seasonCount = activeOrg?.seasonCount ?? 0;
   const current = featured?.status === "active" ? featured : null;
-  const nextName = `Season-${String(seasonCount + 1).padStart(2, "0")}`;
+  const nextName = nextSeasonLabel(seasonCount);
 
-  async function runPending() {
-    if (!token || !activeOrgId || !pending) return;
+  async function runStart() {
+    if (!token || !activeOrgId) return;
     setBusy(true);
     setError(null);
     try {
-      if (pending === "start") {
-        await startSeason({ token, orgId: activeOrgId });
-        setPending(null);
-      } else {
-        const seasonId = await endSeason({ token, orgId: activeOrgId });
-        setPending(null);
-        router.push(`/seasons/${String(seasonId)}/wrap`);
-      }
+      await startSeason({ token, orgId: activeOrgId });
     } catch (e) {
-      setError(
-        errorMessage(e, pending === "start" ? "Could not start the season" : "Could not end the season"),
-      );
-      setPending(null);
+      setError(errorMessage(e, "Could not start the season"));
     } finally {
+      setStarting(false);
       setBusy(false);
     }
   }
@@ -566,9 +558,9 @@ function SeasonsRow() {
         <Button
           variant="secondary"
           disabled={busy || featured === undefined}
-          onClick={() => setPending(current ? "end" : "start")}
+          onClick={() => (current ? setEndOpen(true) : setStarting(true))}
         >
-          {current ? "End season" : "Start season"}
+          {current ? "End season" : `Start ${nextName}`}
         </Button>
       </div>
       {seasonCount > 0 ? (
@@ -583,16 +575,21 @@ function SeasonsRow() {
       {error ? <p className="mt-2 text-[13px] text-danger">{error}</p> : null}
 
       <ConfirmDialog
-        open={pending !== null}
-        title={pending === "end" ? `End ${current?.name ?? "this season"}?` : `Start ${nextName}?`}
-        description={
-          pending === "end" ? "Caps lock in. Then the season cards." : "A fresh board. All-time stays."
-        }
-        confirmLabel={pending === "end" ? "End season" : "Start season"}
+        open={starting}
+        title={`Start ${nextName}?`}
+        description="A fresh board from today. All-time stays."
+        confirmLabel="Start season"
         busy={busy}
-        onConfirm={() => void runPending()}
-        onCancel={() => setPending(null)}
+        onConfirm={() => void runStart()}
+        onCancel={() => setStarting(false)}
       />
+      {current ? (
+        <EndSeasonSheet
+          open={endOpen}
+          seasonName={current.name}
+          onClose={() => setEndOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }

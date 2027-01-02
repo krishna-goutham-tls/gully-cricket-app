@@ -24,6 +24,9 @@ html,
 body {
   min-height: 100%;
   background: #faf8f4;
+  /* No rubber-band bounce: on iPhone it drags the fixed tab bar with the
+     page. Inner scroll boxes still scroll. */
+  overscroll-behavior-y: none;
 }
 
 body {
