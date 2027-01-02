@@ -3,23 +3,23 @@
 import { api } from "@/convex/_generated/api";
 import { useQuery } from "convex/react";
 import { RefreshCw } from "lucide-react";
+import { isUpdateWaiting } from "@/lib/updateBar";
 
 const RUNNING = process.env.NEXT_PUBLIC_APP_VERSION ?? "";
+const BUILT_AT = Number(process.env.NEXT_PUBLIC_APP_BUILT_AT ?? "");
 
 /**
  * "Gully has an update" when a newer build is live. A saved home-screen app
  * can run an old build for days; this gets phones onto the new one, so old
  * server functions can go sooner. The live version arrives over the Convex
- * connection the app already holds, so nothing polls. The layout leaves the
+ * connection the app already holds, so nothing polls. A build newer than the
+ * recorded version shows nothing (`lib/updateBar.ts`). The layout leaves the
  * bar out of full-screen flows, so nobody reloads mid-over.
  */
 export function UpdateBar() {
-  const live = useQuery(api.appVersion.live);
+  const live = useQuery(api.appVersion.liveSince);
   const stale =
-    process.env.NODE_ENV === "production" &&
-    Boolean(RUNNING) &&
-    Boolean(live) &&
-    live !== RUNNING;
+    process.env.NODE_ENV === "production" && isUpdateWaiting(RUNNING, BUILT_AT, live);
 
   if (!stale) return null;
   return (

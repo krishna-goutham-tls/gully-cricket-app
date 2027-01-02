@@ -14,6 +14,19 @@ export const live = query({
 });
 
 /**
+ * The live version and when it was recorded. The update bar reads this one:
+ * a build made after the record is newer than it, so it shows no bar. `live`
+ * stays for apps built before this existed.
+ */
+export const liveSince = query({
+  args: {},
+  handler: async (ctx) => {
+    const row = await ctx.db.query("appVersion").first();
+    return row ? { version: row.version, setAt: row.setAt } : null;
+  },
+});
+
+/**
  * Run after Netlify finishes a release, with the commit that went live:
  *   npx convex run appVersion:set '{"version":"<main commit sha>"}' (prod key)
  * An empty string clears it, and no app shows the bar.
