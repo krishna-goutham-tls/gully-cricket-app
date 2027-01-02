@@ -18,13 +18,12 @@ import { Id } from "@/convex/_generated/dataModel";
 import { buzzBall } from "@/lib/haptics";
 import {
   chipOf,
-  loadOutbox,
   newBallId,
   predictCrease,
-  saveOutbox,
-  type OutboxBall,
   type OutboxBallArgs,
+  type ServerCrease,
 } from "@/lib/ballOutbox";
+import { getOutbox, updateOutbox, useOutbox } from "@/lib/outboxStore";
 import { legalBallToOverText } from "@/convex/lib/scoring";
 import { formatBg, formatKind } from "@/lib/formatColor";
 import { matchBoardLabel, matchBoardLine } from "@/lib/matchBoard";
@@ -186,7 +185,6 @@ export default function ScorePage() {
   );
   const setPlayerSides = useMutation(api.matches.setPlayerSides);
   const addGuest = useMutation(api.players.addGuest);
-  const recordBall = useMutation(api.scoring.recordBall);
   const undoLastBall = useMutation(api.scoring.undoLastBall);
   const setBowler = useMutation(api.scoring.setBowler);
   const changeOpener = useMutation(api.scoring.changeOpener);
@@ -210,9 +208,13 @@ export default function ScorePage() {
   // from sending two balls against one server state.
   const inFlight = useRef(false);
   const [pendingBall, setPendingBall] = useState<PendingBall | null>(null);
-  // Balls tapped but not yet on the server, oldest first. Saved on the phone.
-  const [outbox, setOutbox] = useState<OutboxBall[]>([]);
-  const sendingBall = useRef<string | null>(null);
+  // Balls tapped but not yet on the server, oldest first. Saved on the phone;
+  // `OutboxSender` in the app layout sends them.
+  const box = useOutbox(String(matchId));
+  const outbox = box.list;
+  // What the server says now, kept fresh each render, so a tap reads it at
+  // the moment of the tap (two taps in one frame see the first one's ball).
+  const creaseRef = useRef<{ crease: ServerCrease; anchor: string; locked: boolean } | null>(null);
   const [pulse, setPulse] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pickStriker, setPickStriker] = useState<string | null>(null);
@@ -293,75 +295,37 @@ export default function ScorePage() {
     }
   }
 
-  // A reload or Android closing the app keeps the balls still waiting.
-  useEffect(() => {
-    setOutbox(loadOutbox(String(matchId)));
-  }, [matchId]);
-
-  function changeOutbox(fn: (list: OutboxBall[]) => OutboxBall[]) {
-    setOutbox((list) => {
-      const next = fn(list);
-      saveOutbox(String(matchId), next);
-      return next;
-    });
-  }
-
   /**
    * A ball never waits for the server: it goes into the outbox and shows at
    * once. The pad waits only when the next tap needs the server's decision
-   * (see `predictCrease`).
+   * (see `predictCrease`). Checked here against the outbox as it is now, not
+   * as the last render saw it, so a double tap cannot slip past an over end.
    */
   function enqueue(label: string, args: OutboxBallArgs) {
-    if (!token) return;
+    const now = creaseRef.current;
+    if (!token || !now || now.locked) return;
+    const list = getOutbox(String(matchId)).list;
+    if (predictCrease(now.crease, list.map((b) => b.args)).mustWait) return;
     setError(null);
     setPulse(label);
     setTimeout(() => setPulse(null), 180);
     buzzBall(args.isWicket ? "wicket" : args.runsBat >= 4 ? "boundary" : "ball");
-    changeOutbox((list) => [...list, { id: newBallId(), args, at: Date.now() }]);
+    const after = list.length > 0 ? list[list.length - 1].id : now.anchor;
+    updateOutbox(String(matchId), {
+      list: [...list, { id: newBallId(), after, args, at: Date.now() }],
+      error: null,
+    });
   }
 
-  // Sends the oldest waiting ball, one at a time. Convex holds the call while
-  // offline and sends it when signal returns; nothing here polls.
-  const head = outbox[0];
-  useEffect(() => {
-    if (!token || !head || sendingBall.current === head.id) return;
-    sendingBall.current = head.id;
-    const a = head.args;
-    recordBall({
-      token,
-      matchId,
-      runsBat: a.runsBat,
-      extrasType: a.extrasType,
-      extrasRuns: a.extrasRuns,
-      isWicket: a.isWicket,
-      wicketType: a.wicketType,
-      playerOutId: a.playerOutId as Id<"users"> | undefined,
-      fielderId: a.fielderId as Id<"users"> | undefined,
-      clientBallId: head.id,
-    })
-      .then(() => {
-        changeOutbox((list) => list.filter((b) => b.id !== head.id));
-      })
-      .catch((e) => {
-        // The server refused this ball, so the ones behind it were tapped
-        // against a crease that never happened. Clear them and say so.
-        changeOutbox((list) => {
-          const at = list.findIndex((b) => b.id === head.id);
-          const dropped = at < 0 ? 0 : list.length - at;
-          const reason = errorMessage(e, "That ball didn’t register");
-          setError(
-            dropped > 1
-              ? `${reason}. ${dropped} balls didn’t save — score them again.`
-              : `${reason} — score it again.`,
-          );
-          return at < 0 ? list : list.slice(0, at);
-        });
-      })
-      .finally(() => {
-        if (sendingBall.current === head.id) sendingBall.current = null;
-      });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [head?.id, token, matchId]);
+  /** Takes back the last waiting ball, unless it is already on its way. */
+  function undoWaiting() {
+    const s = getOutbox(String(matchId));
+    const last = s.list[s.list.length - 1];
+    if (!last || last.id === s.inFlight) return;
+    setPulse("undo");
+    setTimeout(() => setPulse(null), 180);
+    updateOutbox(String(matchId), { list: s.list.slice(0, -1) });
+  }
 
   function openSquad() {
     setSquadError(null);
@@ -803,6 +767,25 @@ export default function ScorePage() {
     },
     waitingBalls,
   );
+  {
+    const last = serverLive.lastBalls[serverLive.lastBalls.length - 1];
+    creaseRef.current = {
+      crease: {
+        totalRuns: serverLive.totalRuns,
+        wickets: serverLive.wickets,
+        legalBalls: serverLive.legalBalls,
+        ballsThisOver: serverLive.ballsThisOver,
+        ballsPerOver: state.ruleSnapshot.ballsPerOver,
+        target: serverLive.target,
+        strikerId: serverLive.striker ? String(serverLive.striker.userId) : null,
+        nonStrikerId: serverLive.nonStriker ? String(serverLive.nonStriker.userId) : null,
+        strikerQuota: serverLive.strikerQuota,
+        nonStrikerQuota: serverLive.nonStrikerQuota,
+      },
+      anchor: last ? String(last._id) : `start:${serverLive.currentInningsId}`,
+      locked: serverLive.needBowler || serverLive.needBatsman || serverLive.needRetire || busy,
+    };
+  }
   const swapped =
     waiting &&
     !!serverLive.nonStriker &&
@@ -830,7 +813,7 @@ export default function ScorePage() {
       };
   const pendingChips = outbox.map((b) => chipOf(b.args));
   // Undo takes back a ball still waiting, unless it is already on its way.
-  const canUndoWaiting = outbox.length > (sendingBall.current ? 1 : 0);
+  const canUndoWaiting = outbox.length > (box.inFlight === outbox[0]?.id ? 1 : 0);
 
   const lastMan =
     !solo &&
@@ -1037,10 +1020,16 @@ export default function ScorePage() {
       }
       onEndMatch={
         token
-          ? () =>
-              tap("end", async () => {
+          ? () => {
+              // Balls still sending would be refused once the match ends.
+              if (getOutbox(String(matchId)).list.length > 0) {
+                setError("Balls are still sending. End the match once they land.");
+                return;
+              }
+              void tap("end", async () => {
                 await endMatchNow({ token, matchId });
-              })
+              });
+            }
           : undefined
       }
       suppressTimeUp={confirmEndInnings}
@@ -1308,6 +1297,18 @@ export default function ScorePage() {
           {error}
         </div>
       ) : null}
+      {box.error ? (
+        <div className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-2xl border border-danger/20 bg-danger-soft px-4 py-1 text-[13px] text-danger">
+          <span className="py-1.5">{box.error}</span>
+          <button
+            type="button"
+            onClick={() => updateOutbox(String(matchId), { error: null, paused: false })}
+            className="-mr-2 min-h-11 shrink-0 rounded-xl px-2 font-semibold"
+          >
+            {box.paused ? "Try again" : "OK"}
+          </button>
+        </div>
+      ) : null}
 
       <div className="flex flex-1 flex-col justify-end px-3 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-3">
         <div className="mb-1 flex min-h-11 items-center justify-between gap-3">
@@ -1399,10 +1400,7 @@ export default function ScorePage() {
             className="col-span-2"
             onClick={() => {
               if (waiting) {
-                if (!canUndoWaiting) return;
-                setPulse("undo");
-                setTimeout(() => setPulse(null), 180);
-                changeOutbox((list) => list.slice(0, -1));
+                undoWaiting();
                 return;
               }
               void tap("undo", async () => {

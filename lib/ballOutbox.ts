@@ -41,12 +41,15 @@ export type OutboxBallArgs = {
 export type OutboxBall = {
   /** Made on this phone; the server skips a ball it already has. */
   id: string;
+  /** The ball this one follows: a server ball id, the previous waiting ball's id, or `start:<inningsId>`. */
+  after: string;
   args: OutboxBallArgs;
   /** When it was tapped. */
   at: number;
 };
 
-const key = (matchId: string) => `gully:outbox:${matchId}`;
+export const OUTBOX_PREFIX = "gully:outbox:";
+const key = (matchId: string) => `${OUTBOX_PREFIX}${matchId}`;
 
 /** A ball left in the outbox longer than this is not sent again after a reload. */
 export const OUTBOX_MAX_AGE_MS = 12 * 60 * 60 * 1000;
@@ -64,7 +67,12 @@ export function loadOutbox(matchId: string, now = Date.now()): OutboxBall[] {
     const list = JSON.parse(raw) as OutboxBall[];
     if (!Array.isArray(list)) return [];
     return list.filter(
-      (b) => b && typeof b.id === "string" && b.args && now - b.at < OUTBOX_MAX_AGE_MS,
+      (b) =>
+        b &&
+        typeof b.id === "string" &&
+        typeof b.after === "string" &&
+        b.args &&
+        now - b.at < OUTBOX_MAX_AGE_MS,
     );
   } catch {
     return [];
@@ -173,4 +181,15 @@ export function predictCrease(server: ServerCrease, waiting: OutboxBallArgs[]): 
   }
   if (waiting.length === 0) mustWait = false;
   return { totalRuns, wickets, legalBalls, strikerId: striker, nonStrikerId: non, mustWait };
+}
+
+/**
+ * A refusal that means the crease moved on, so the balls behind this one were
+ * tapped against a crease that never happened. Anything else (a lost session,
+ * a server hiccup) keeps every ball and waits for the scorer to retry.
+ */
+export function isCreaseRefusal(message: string): boolean {
+  return /score moved on|Pick a bowler|Pick the next batsman|Innings not in progress|No active innings|Match is not live|Batsmen not set|Bowler not set|retire them first|Player out must be|Fielder|Bye\/leg-bye|Byes\/leg-byes|Runs cannot|Runs off bat|Wide\/no-ball must|Wicket type required|Player out required/i.test(
+    message,
+  );
 }

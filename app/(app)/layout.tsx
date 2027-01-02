@@ -2,6 +2,7 @@
 
 import { useAuth } from "@/components/providers/AuthProvider";
 import { BottomNav } from "@/components/shell/BottomNav";
+import { OutboxSender } from "@/components/shell/OutboxSender";
 import { SandboxChrome } from "@/components/shell/SandboxChrome";
 import { UpdateBar } from "@/components/shell/UpdateBar";
 import { cn } from "@/lib/utils";
@@ -30,6 +31,7 @@ export default function AppSectionLayout({ children }: { children: React.ReactNo
   return (
     <div className="min-h-dvh">
       <SandboxChrome />
+      <OutboxSender />
       {/* With the stripe up top it owns the notch, so screens below stop
           paying the top inset themselves and don't double up. */}
       <div

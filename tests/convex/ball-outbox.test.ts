@@ -58,3 +58,20 @@ describe("the phone's outbox sends a ball again", () => {
     expect(await score(t, token, matchId)).toEqual({ runs: 2, balls: 2 });
   });
 });
+
+describe("a ball tapped against an older score", () => {
+  test("follows the last ball: recorded; follows an older one: refused", async () => {
+    const { t, token, matchId } = await start();
+    const inningsId = await t.run(async (ctx) => (await ctx.db.query("innings").first())!._id);
+    await t.mutation(api.scoring.recordBall, {
+      token, matchId, runsBat: 1, clientBallId: "p1", afterBall: `start:${inningsId}`,
+    });
+    await t.mutation(api.scoring.recordBall, { token, matchId, runsBat: 2, clientBallId: "p2", afterBall: "p1" });
+    // Another phone scores a ball; this phone's next ball was tapped after p2.
+    await t.mutation(api.scoring.recordBall, { token, matchId, runsBat: 4 });
+    await expect(
+      t.mutation(api.scoring.recordBall, { token, matchId, runsBat: 6, clientBallId: "p3", afterBall: "p2" }),
+    ).rejects.toThrow(/score moved on/);
+    expect(await score(t, token, matchId)).toEqual({ runs: 7, balls: 3 });
+  });
+});

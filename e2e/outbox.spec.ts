@@ -89,7 +89,9 @@ test("a weak signal never locks the pad, and every ball lands once", async ({ pa
     await expect(waitingChips(page)).toHaveCount(2);
 
     // The over's last ball needs a new bowler, so the pad waits there.
-    for (let i = 0; i < 4; i++) await key(page, "0").click();
+    // A double tap on the over's last ball adds one ball, not two.
+    for (let i = 0; i < 3; i++) await key(page, "0").click();
+    await key(page, "0").dblclick();
     await expect(waitingChips(page)).toHaveCount(6);
     await expect(key(page, "1")).toBeDisabled();
     expect(await serverScore(token, matchId)).toEqual({ runs: 0, balls: 0 });
@@ -121,6 +123,52 @@ test("balls waiting when the app reloads are sent after it, once", async ({ page
     await page.reload();
     await expect.poll(() => serverScore(token, matchId), { timeout: 20_000 }).toEqual({ runs: 8, balls: 2 });
     await expect(waitingChips(page)).toHaveCount(0);
+  } finally {
+    await client().mutation(api.matches.remove, { token, matchId });
+  }
+});
+
+test("balls kept on a phone while another phone scored are refused, not added on top", async ({ page }) => {
+  const net = weakSignal(page);
+  await net.install();
+  const { token, orgId } = await loginAs(page, "organiser", ORG_A);
+  const matchId = await newMatch(token, String(orgId));
+  try {
+    await open(page, `/matches/${matchId}/score`);
+    await expect(key(page, "4")).toBeEnabled();
+    net.drop();
+    await key(page, "2").click();
+    await key(page, "6").click();
+    await expect(waitingChips(page)).toHaveCount(2);
+
+    // Meanwhile the match goes on from another phone.
+    await client().mutation(api.scoring.recordBall, { token, matchId, runsBat: 1 });
+    net.lose();
+    await page.reload();
+    await expect(page.getByText(/score moved on/)).toBeVisible({ timeout: 20_000 });
+    await expect(waitingChips(page)).toHaveCount(0);
+    expect(await serverScore(token, matchId)).toEqual({ runs: 1, balls: 1 });
+  } finally {
+    await client().mutation(api.matches.remove, { token, matchId });
+  }
+});
+
+test("balls keep sending after the scorer leaves the pad", async ({ page }) => {
+  const net = weakSignal(page);
+  await net.install();
+  const { token, orgId } = await loginAs(page, "organiser", ORG_A);
+  const matchId = await newMatch(token, String(orgId));
+  try {
+    await open(page, `/matches/${matchId}/score`);
+    await expect(key(page, "4")).toBeEnabled();
+    net.drop();
+    await key(page, "4").click();
+    await key(page, "1").click();
+    await expect(waitingChips(page)).toHaveCount(2);
+    await page.locator('a[href="/home"]').first().click();
+    await page.waitForURL(/\/home/);
+    net.restore();
+    await expect.poll(() => serverScore(token, matchId), { timeout: 20_000 }).toEqual({ runs: 5, balls: 2 });
   } finally {
     await client().mutation(api.matches.remove, { token, matchId });
   }

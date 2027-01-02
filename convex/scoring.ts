@@ -1045,6 +1045,12 @@ export const recordBall = mutation({
     droppedById: v.optional(v.id("users")),
     /** The phone's id for this ball. A ball already recorded is skipped. */
     clientBallId: v.optional(v.string()),
+    /**
+     * The ball this one follows when the scorer tapped it: a ball id, the
+     * phone's id of the ball before it, or `start:<inningsId>`. A ball waiting
+     * on a phone while the score moved on is refused, not added on top.
+     */
+    afterBall: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const { user, match } = await requireCanScore(ctx, args.token, args.matchId);
@@ -1184,6 +1190,14 @@ export const recordBall = mutation({
     }
 
     const balls = await getBallsOrdered(ctx, innings._id);
+
+    if (args.afterBall !== undefined) {
+      const last = balls[balls.length - 1];
+      const follows = last
+        ? String(last._id) === args.afterBall || last.clientBallId === args.afterBall
+        : args.afterBall === `start:${innings._id}`;
+      if (!follows) throw new Error("The score moved on since this ball was tapped");
+    }
 
     // Batting quota: the striker may face this ball if he still has his own
     // quota, or the pot (balls forfeited by batters out early) can cover it.
