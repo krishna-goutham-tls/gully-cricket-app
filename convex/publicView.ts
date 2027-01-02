@@ -9,7 +9,6 @@ import {
   sideLabel,
   totalInningsOf,
 } from "./scoring";
-import { pollView } from "./polls";
 import { individualsStandings } from "./lib/matchStats";
 import { isIndividuals } from "./lib/individuals";
 
@@ -18,9 +17,9 @@ import { isIndividuals } from "./lib/individuals";
  *
  * These take no token on purpose. The id in the URL is the only key, so each
  * query returns what its page prints and nothing else: team names, the score,
- * the batters and bowler at the crease, the names on a poll. Never phone
- * numbers, PINs, user ids, or a community's member list. A sandbox match or
- * poll is practice and returns null, same as one that does not exist.
+ * the batters and bowler at the crease. Never phone
+ * numbers, PINs, user ids, or a community's member list. A sandbox match
+ * is practice and returns null, same as one that does not exist.
  *
  * Ids arrive as plain strings: a mangled link reads as "not found" instead of
  * throwing an argument error at a stranger.
@@ -267,39 +266,6 @@ export const match = query({
       })),
       breakInfo,
       live: board,
-    };
-  },
-});
-
-export const poll = query({
-  args: { pollId: v.string() },
-  handler: async (ctx, args) => {
-    const pollId = ctx.db.normalizeId("polls", args.pollId);
-    if (!pollId) return null;
-    const poll = await ctx.db.get(pollId);
-    if (!poll || (await isSandboxOrg(ctx, poll.orgId))) return null;
-
-    const view = await pollView(ctx, poll, null, Date.now());
-    const names = (rows: Array<{ displayName: string }>) =>
-      rows.map((r) => ({ displayName: r.displayName }));
-    return {
-      _id: view._id,
-      date: view.date,
-      time: view.time,
-      startsAt: view.startsAt,
-      note: view.note,
-      status: view.status,
-      // Strangers get the name even when the community has one ground —
-      // "Home" means nothing outside the group.
-      groundName: await groundNameOf(ctx, poll.orgId, view.groundId),
-      createdByName: view.createdByName,
-      matchId: view.matchId,
-      counts: view.counts,
-      groups: {
-        in: names(view.groups.in),
-        maybe: names(view.groups.maybe),
-        out: names(view.groups.out),
-      },
     };
   },
 });

@@ -42,8 +42,6 @@ export const create = mutation({
     durationMinutes: v.optional(v.number()),
     /** Absent = the community's Home ground (none if it has no grounds). */
     groundId: v.optional(v.id("grounds")),
-    /** Started from a "Who's in?" poll: the poll is linked and closed. */
-    pollId: v.optional(v.id("polls")),
     /**
      * Individuals: every player on their own. `sideAPlayerIds` is the player
      * list in batting order; `sideBPlayerIds` is ignored and stored equal to
@@ -62,11 +60,6 @@ export const create = mutation({
       }
     }
     const groundId = await resolvePlayableGround(ctx, args.orgId, args.groundId);
-    const poll = args.pollId ? await ctx.db.get(args.pollId) : null;
-    if (args.pollId && (!poll || String(poll.orgId) !== String(args.orgId))) {
-      throw new Error("That poll is not one of this community's");
-    }
-    if (poll?.status === "cancelled") throw new Error("That game was called off");
 
     // Individuals: one list, stored on both sides, so every player can bat
     // and bowl (the engine's common-player path).
@@ -141,8 +134,6 @@ export const create = mutation({
       createdBy: user._id,
       createdAt: Date.now(),
     });
-
-    if (poll) await ctx.db.patch(poll._id, { matchId, status: "closed" });
 
     return { matchId };
   },
