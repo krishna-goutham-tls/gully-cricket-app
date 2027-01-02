@@ -441,3 +441,62 @@ export const moveStart = internalMutation({
     return { before: season.startedAt, after: startedAt, takenIn };
   },
 });
+
+/**
+ * Move the line between a season and the one just before it, when the old
+ * season was ended late (or early). Both windows move together, so no match
+ * falls between them, and the earlier season's awards are recounted for its
+ * new window. `dryRun` lists the matches that change season.
+ *   npx convex run seasons:moveBoundary '{"seasonId":"…","at":0,"dryRun":true}'
+ */
+export const moveBoundary = internalMutation({
+  args: {
+    seasonId: v.id("seasons"),
+    at: v.number(),
+    dryRun: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { seasonId, at, dryRun }) => {
+    const later = await ctx.db.get(seasonId);
+    if (!later) throw new Error("No such season");
+    const all = await seasonsForOrg(ctx, later.orgId);
+    const earlier = all.find((s) => s.endedAt === later.startedAt && s._id !== seasonId);
+    if (!earlier || earlier.endedAt === undefined) {
+      throw new Error("No season ends where this one starts");
+    }
+    if (at <= earlier.startedAt) throw new Error(`Would empty ${earlier.name}`);
+    if (later.endedAt !== undefined && at >= later.endedAt) {
+      throw new Error(`Would empty ${later.name}`);
+    }
+    const lo = Math.min(at, later.startedAt);
+    const hi = Math.max(at, later.startedAt);
+    const matches = await ctx.db
+      .query("matches")
+      .withIndex("by_org", (q) => q.eq("orgId", later.orgId))
+      .collect();
+    const moved = matches
+      .filter((m) => m.createdAt >= lo && m.createdAt < hi)
+      .map((m) => m._id);
+    const board = await loadRegularsBoard(ctx, later.orgId, {
+      afterTs: earlier.startedAt,
+      beforeTs: at,
+    });
+    const awards = awardsFromBoard(board);
+    const kinds = seasonAwardKinds(
+      [...(earlier.awards ?? []).map((a) => a.kind), ...awards.map((a) => a.kind)],
+      earlier.awardKinds,
+    );
+    if (!dryRun) {
+      await ctx.db.patch(earlier._id, { endedAt: at, awards, awardKinds: kinds });
+      await ctx.db.patch(later._id, { startedAt: at });
+    }
+    return {
+      earlier: earlier.name,
+      later: later.name,
+      boundaryBefore: later.startedAt,
+      boundaryAfter: at,
+      moved,
+      awardsBefore: earlier.awards ?? [],
+      awardsAfter: awards,
+    };
+  },
+});
