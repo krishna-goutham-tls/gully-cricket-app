@@ -90,7 +90,7 @@ export function PlayerSheet({
           {renaming ? (
             <div className="min-w-0 flex-1 space-y-2">
               <Input
-                label="Guest name"
+                label="Name"
                 value={name}
                 maxLength={40}
                 autoFocus
@@ -122,7 +122,7 @@ export function PlayerSheet({
           {!renaming && canRename ? (
             <button
               type="button"
-              aria-label="Rename guest"
+              aria-label="Rename player"
               onClick={() => {
                 setName(player.displayName);
                 setRenaming(true);

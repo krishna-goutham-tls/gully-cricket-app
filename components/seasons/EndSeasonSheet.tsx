@@ -50,6 +50,9 @@ export function EndSeasonSheet({
   if (!open) return null;
 
   const nextName = name.trim() || defaultName;
+  // Untouched default: let the server number it from the live seasons table,
+  // in case this phone holds an old season count.
+  const typedName = name.trim() && name.trim() !== defaultName ? name.trim() : undefined;
 
   async function run(kind: "next" | "end") {
     if (!token || !activeOrgId || busy) return;
@@ -58,7 +61,7 @@ export function EndSeasonSheet({
     try {
       const endedId =
         kind === "next"
-          ? (await rollover({ token, orgId: activeOrgId, name: nextName })).endedId
+          ? (await rollover({ token, orgId: activeOrgId, name: typedName })).endedId
           : await endOnly({ token, orgId: activeOrgId });
       onClose();
       router.push(`/seasons/${String(endedId)}/wrap`);

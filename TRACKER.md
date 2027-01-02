@@ -19,7 +19,7 @@ Status checked against the code on 2026-10-11 only where it says "checked". The 
 - [ ] Remove the `stats.mvp` alias after the Impact release has been live a few days
 
 ## Next
-- [ ] Visitor renamed Guest on screen: committed on local `dev` (2026-12-31), not pushed. Needs a Convex prod deploy (admin error text) when it ships
+- [x] Guest label (was Visitor), and no-account players are just "player" / "No account yet"; end a season and start the next in one step (`seasons:rollover`); iPhone tab bar bounce fix in the installed app only (2027-01-02)
 - [x] Batter change, format picker and Compare players: shipped 2026-12-29, PR #52 (merge `71ace6c`), Convex prod deployed, `appVersion:set`. Switch format (ODI ⇄ Test mid-match) was built, then removed on Krishna's call: the picker up front is the fix. Krishna to eyeball on prod: the picker, the On strike box on all three header colours, a real Compare pair
 - [ ] UX, community and sign-up build. Phase 1, 1b and 2 live (2026-10-31). Phase 3 live (2026-11-02, PR #40). Phase 4 (Visitors and juniors) and the screen sweep live (2026-11-02, PR #41). Batch 3: series squads, Records, copy live (2026-11-03, PR #42). Phase 6 reworked as open sign-up, Community tab and live counter, live (2026-11-03, PR #44). Update bar (PR #45) and All communities (PR #46) live 2026-11-03. Phase 7 cleanup (polls, `pendingCount`, `requestJoin`, `submitRequest`) from 2026-11-10. Phases and results: `../implementation/ux-community-signup-2026-10-31.md`
 - [ ] B7: Orange and Purple Caps on raw most runs and wickets. Named as next in the LOG on 2026-09-19

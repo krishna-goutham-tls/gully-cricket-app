@@ -343,11 +343,9 @@ const Frame = forwardRef<
 });
 
 function PlayerLayout({ data }: { data: PlayerShareData }) {
-  const { displayName, initials, isGuest, role, stats, trophy } = data;
+  const { displayName, initials, role, stats, trophy } = data;
   const TrophyIcon = trophy ? TROPHY_ICON[trophy.icon] ?? Award : null;
-  const roleLine = [role ? capitalize(role) : null, isGuest ? "Guest" : null]
-    .filter(Boolean)
-    .join(" · ");
+  const roleLine = role ? capitalize(role) : "";
 
   return (
     <>

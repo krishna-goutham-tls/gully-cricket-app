@@ -84,7 +84,7 @@ export function PlayerMultiSelect({
             value={guestName}
             onChange={(e) => setGuestName(e.target.value)}
             onKeyDown={onGuestKeyDown}
-            placeholder="Guest name"
+            placeholder="Name"
             autoFocus
             autoCapitalize="words"
             autoCorrect="off"

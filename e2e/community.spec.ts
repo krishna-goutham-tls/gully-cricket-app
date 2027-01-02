@@ -233,7 +233,7 @@ test("players show full names; an admin tags in 2 taps from a sheet", async ({ p
     // A guest has no Admin switch.
     await page.getByRole("button", { name: /^E2E Added Nophone/ }).click();
     await expect(page.getByRole("dialog").getByRole("switch", { name: "Admin" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Rename guest" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Rename player" })).toBeVisible();
   } finally {
     const players = await client().query(api.players.listOrgPlayers, { token, orgId });
     const me = players.find((p: { userId: string }) => p.userId === id("E2E Player"));

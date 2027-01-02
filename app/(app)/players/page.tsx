@@ -142,7 +142,7 @@ export default function PlayersPage() {
       setGuestOpen(false);
       setSearch("");
     } catch (e) {
-      setError(errorMessage(e, "Could not add guest"));
+      setError(errorMessage(e, "Could not add player"));
     } finally {
       setBusy(false);
     }
@@ -301,7 +301,7 @@ export default function PlayersPage() {
             className="shrink-0 text-accent-deep"
           >
             <Plus className="h-4 w-4" />
-            Guest
+            Player
           </Button>
         </div>
 
@@ -310,7 +310,7 @@ export default function PlayersPage() {
             <Input
               value={guestName}
               onChange={(e) => setGuestName(e.target.value)}
-              placeholder="Guest name"
+              placeholder="Name"
               autoFocus
               className="bg-bg"
             />
@@ -327,7 +327,7 @@ export default function PlayersPage() {
               disabled={busy || guestName.trim().length < 2}
               onClick={() => void submitGuest()}
             >
-              {busy ? "Adding…" : "Add guest player"}
+              {busy ? "Adding…" : "Add player"}
             </Button>
           </div>
         ) : null}
@@ -343,7 +343,7 @@ export default function PlayersPage() {
             title={search.trim() ? "Nobody by that name" : "No players yet"}
             body={
               search.trim()
-                ? "Add them as a guest."
+                ? "Add them as a player."
                 : "Add the people you play with."
             }
             action={
@@ -352,7 +352,7 @@ export default function PlayersPage() {
                 onClick={() => openGuestForm(search.trim())}
               >
                 <Plus className="h-4 w-4" />
-                {search.trim() ? `Add ${search.trim()}` : "Add a guest player"}
+                {search.trim() ? `Add ${search.trim()}` : "Add a player"}
               </Button>
             }
           />

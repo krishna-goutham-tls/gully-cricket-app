@@ -981,7 +981,7 @@ export default function PlayerDetailPage() {
         {stats.isGuest ? (
           <section className="rounded-2xl border border-accent/30 bg-accent-soft px-4 py-3">
             <p className="text-[13px] font-semibold text-accent-deep">
-              This is still a guest profile
+              No account yet
             </p>
             <p className="mt-1 text-[13px] text-ink">
               Stats stay when they sign up.

@@ -71,7 +71,7 @@ export default function LoginPage() {
       setNotice(null);
       setStep("signin-pin");
     } else if (lookup.status === "guest") {
-      setNotice("Added as a guest. Claim your stats below.");
+      setNotice("You are already on a team. Claim your stats below.");
       setStep("signup-name");
     } else {
       setNotice(null);
@@ -107,7 +107,7 @@ export default function LoginPage() {
         setPin("");
         setError(null);
       } else if (lower.includes("guest")) {
-        setNotice("Added as a guest. Claim your stats below.");
+        setNotice("You are already on a team. Claim your stats below.");
         setStep("signup-name");
         setPin("");
         setError(null);
